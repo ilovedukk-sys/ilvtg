@@ -1110,19 +1110,74 @@ def custom_icon(t: Tree):
 
 
 def sideload_compat(t: Tree):
-    # The app passcode is kept in the Keychain under the App Group as access group. Re-signed
-    # sideloaded installs usually lack the App Group, so saving the passcode fails; use the app's
-    # own access group (TEAMID.bundle id) instead when the App Group is not available.
-    t.edit("passcode-keychain-fallback", "submodules/PasscodeCore/Sources/Passcode.swift",
+    # The app passcode is kept in the Keychain under the App Group as access group. Sideloading
+    # tools re-sign the app with their own team and entitlements, so that group (or the private
+    # TEAMID.bundle group) may not be usable, and saving the passcode fails with "Couldn't update
+    # the passcode". The main app now checks which group actually accepts items — the App Group,
+    # the private group, then the app's default group — and keeps using the first that works.
+    # With a proper signature that is the App Group, exactly as upstream.
+    f = "submodules/PasscodeCore/Sources/Passcode.swift"
+    t.edit("passcode-keychain-group-cache", f,
+           "    private var resolvedPrivateAccessGroup: String?\n",
+           "    private var resolvedPrivateAccessGroup: String?\n"
+           "    private var ilvWorkingAccessGroup: String?\n")
+    t.edit("passcode-keychain-fallback", f,
            "        guard let configuration = self.configuration else { throw PasscodeError.unavailable }\n"
            "        return configuration.appGroupIdentifier\n",
            "        guard let configuration = self.configuration else { throw PasscodeError.unavailable }\n"
            "        #if !os(macOS)\n"
-           "        if configuration.processRole == .mainApp, FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: configuration.appGroupIdentifier) == nil, let group = self.resolvedPrivateAccessGroup ?? self.resolvePrivateAccessGroup?(), !group.isEmpty {\n"
-           "            return group\n"
+           "        if configuration.processRole == .mainApp {\n"
+           "            if let group = self.ilvWorkingAccessGroup {\n"
+           "                return group\n"
+           "            }\n"
+           "            var candidates: [String?] = [configuration.appGroupIdentifier]\n"
+           "            if let privateGroup = self.resolvedPrivateAccessGroup ?? self.resolvePrivateAccessGroup?(), !privateGroup.isEmpty {\n"
+           "                if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: configuration.appGroupIdentifier) == nil {\n"
+           "                    candidates.insert(privateGroup, at: 0)\n"
+           "                } else {\n"
+           "                    candidates.append(privateGroup)\n"
+           "                }\n"
+           "            }\n"
+           "            candidates.append(nil)\n"
+           "            for candidate in candidates {\n"
+           "                if let group = ilvProbeKeychainAccessGroup(candidate) {\n"
+           "                    self.ilvWorkingAccessGroup = group\n"
+           "                    return group\n"
+           "                }\n"
+           "            }\n"
            "        }\n"
            "        #endif\n"
            "        return configuration.appGroupIdentifier\n")
+    t.append("passcode-keychain-probe", f,
+             "\n#if !os(macOS)\n"
+             "/// ilvtg: stores and removes a test item under the access group (nil: the app's default\n"
+             "/// group). Returns the group the item went to, or nil if the Keychain refused it.\n"
+             "private func ilvProbeKeychainAccessGroup(_ group: String?) -> String? {\n"
+             "    var query: [String: Any] = [\n"
+             "        kSecClass as String: kSecClassGenericPassword,\n"
+             "        kSecAttrService as String: \"org.ilvtg.passcode-probe\",\n"
+             "        kSecAttrAccount as String: \"probe\",\n"
+             "        kSecAttrSynchronizable as String: false\n"
+             "    ]\n"
+             "    if let group = group {\n"
+             "        query[kSecAttrAccessGroup as String] = group\n"
+             "    }\n"
+             "    SecItemDelete(query as CFDictionary)\n"
+             "    var insert = query\n"
+             "    insert[kSecValueData as String] = Data([1])\n"
+             "    insert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly\n"
+             "    insert[kSecReturnAttributes as String] = true\n"
+             "    var result: CFTypeRef?\n"
+             "    guard SecItemAdd(insert as CFDictionary, &result) == errSecSuccess else {\n"
+             "        return nil\n"
+             "    }\n"
+             "    SecItemDelete(query as CFDictionary)\n"
+             "    if let actual = (result as? [String: Any])?[kSecAttrAccessGroup as String] as? String, !actual.isEmpty {\n"
+             "        return actual\n"
+             "    }\n"
+             "    return group\n"
+             "}\n"
+             "#endif\n")
 
     # Sideloading tools re-sign the app, often without the App Group entitlement. Upstream then
     # stops launching before the window is shown ("Error 2" on a hidden window = black screen).
