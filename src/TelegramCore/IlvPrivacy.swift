@@ -58,12 +58,32 @@ public enum IlvPrivacyOption: String, CaseIterable {
     case hideStories
     /// "Save to Gallery" for anyone's stories, without Premium.
     case downloadStories
+    /// Tracking parameters (utm_*, fbclid, si=…) are removed from links you send and open.
+    case cleanLinks
+    /// Location, camera and time are removed from photos and videos sent as files.
+    case stripMetadata
+    /// Shaking the phone locks the app and closes the open chat.
+    case panicShake
+    /// Downloaded media is removed at every launch.
+    case clearCacheOnLaunch
+    /// The approximate registration date in profiles.
+    case showRegistrationDate
+    /// Message times with seconds.
+    case secondsInTimestamps
+    /// "last seen at 14:32" instead of "5 minutes ago", with the time for older dates too.
+    case exactLastSeen
+    /// A confirmation before a voice message, sticker or GIF is sent.
+    case confirmMediaSend
+    /// New private chats from people not in the contacts go to the archive, muted.
+    case autoArchiveStrangers
+    /// "Translate on device" in the message menu.
+    case translateOnDevice
 
     public var defaultValue: Bool {
         switch self {
-        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories:
+        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice:
             return true
-        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories:
+        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers:
             return false
         }
     }
@@ -321,6 +341,20 @@ public enum IlvDeletedMessages {
             store.ids.removeFirst(removed.count)
         }
         IlvStore.shared.set(store.ids, forKey: defaultsKey)
+    }
+
+    /// Every marked message, oldest first.
+    public static var allIds: [MessageId] {
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        loadIfNeeded()
+        return store.ids.compactMap { value -> MessageId? in
+            let parts = value.split(separator: ":")
+            guard parts.count == 3, let peer = Int64(parts[0]), let namespace = Int32(parts[1]), let id = Int32(parts[2]) else {
+                return nil
+            }
+            return MessageId(peerId: PeerId(peer), namespace: namespace, id: id)
+        }
     }
 
     /// Forgets the "deleted" marks. The messages themselves stay until the chat is cleared.

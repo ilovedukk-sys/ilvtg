@@ -94,3 +94,20 @@ func ilvPeerIdItem(data: PeerInfoScreenData, presentationData: PresentationData,
         interaction.requestLayout(animated)
     })
 }
+
+/// "Registered ≈ March 2017" under the ID row, for users. Estimated on the device from the id.
+func ilvRegistrationItem(data: PeerInfoScreenData, presentationData: PresentationData) -> PeerInfoScreenItem? {
+    guard IlvPrivacy.isEnabled(.showRegistrationDate), let peer = data.peer, case let .user(user) = peer, user.botInfo == nil else {
+        return nil
+    }
+    guard let date = IlvRegistration.estimate(userId: peer.id.id._internalGetInt64Value()) else {
+        return nil
+    }
+    let ru = (Locale.preferredLanguages.first ?? "").hasPrefix("ru")
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: ru ? "ru_RU" : "en_US")
+    formatter.setLocalizedDateFormatFromTemplate("LLLLyyyy")
+    let text = "≈ " + formatter.string(from: date)
+    return PeerInfoScreenLabeledValueItem(id: 99_001, label: ru ? "Регистрация (примерно)" : "Registered (approx.)", text: text, textColor: .primary, action: nil, requestLayout: { _ in
+    })
+}

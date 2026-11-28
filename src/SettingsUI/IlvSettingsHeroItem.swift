@@ -6,14 +6,21 @@ import UIKit
 import Display
 import SwiftSignalKit
 import ItemListUI
+import AppBundle
 
-/// Large app icon: the white ghost on a cherry rounded square.
+/// Large app icon: the logo from branding/icon.png if the build has one, otherwise the white ghost
+/// on a cherry rounded square.
 func ilvLargeAppIcon(size: CGFloat) -> UIImage {
     let canvas = CGSize(width: size, height: size)
+    let logo = UIImage(bundleImageName: "IlvLogo")
     return UIGraphicsImageRenderer(size: canvas).image { _ in
         let rect = CGRect(origin: .zero, size: canvas)
         let path = UIBezierPath(roundedRect: rect, cornerRadius: size * 0.225)
         path.addClip()
+        if let logo = logo {
+            logo.draw(in: rect)
+            return
+        }
         let colors = [UIColor(red: 0.80, green: 0.13, blue: 0.30, alpha: 1.0).cgColor, UIColor(red: 0.45, green: 0.04, blue: 0.16, alpha: 1.0).cgColor] as CFArray
         if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 1.0]) {
             UIGraphicsGetCurrentContext()?.drawLinearGradient(gradient, start: CGPoint(x: 0.0, y: 0.0), end: CGPoint(x: size, y: size), options: [])

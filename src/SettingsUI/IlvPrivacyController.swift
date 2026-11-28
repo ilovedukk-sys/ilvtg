@@ -120,6 +120,8 @@ public struct IlvStrings {
             return t("Инструменты", "Tools")
         case .battery:
             return t("Батарея", "Battery")
+        case .chats:
+            return t("Чаты", "Chats")
         }
     }
     var batteryHeader: String { return t("ЭКОНОМИЯ БАТАРЕИ", "BATTERY SAVING") }
@@ -260,8 +262,62 @@ public struct IlvStrings {
             return t("Скрыть истории", "Hide stories")
         case .downloadStories:
             return t("Скачивание историй", "Download stories")
+        case .cleanLinks:
+            return t("Очищать ссылки от слежки", "Remove tracking from links")
+        case .stripMetadata:
+            return t("Удалять метаданные из файлов", "Remove metadata from files")
+        case .panicShake:
+            return t("Тревожный жест (встряхнуть)", "Panic gesture (shake)")
+        case .clearCacheOnLaunch:
+            return t("Очищать кэш при каждом запуске", "Clear cache at every launch")
+        case .showRegistrationDate:
+            return t("Дата регистрации в профиле", "Registration date in profiles")
+        case .secondsInTimestamps:
+            return t("Время сообщений с секундами", "Message times with seconds")
+        case .exactLastSeen:
+            return t("Точное время «был в сети»", "Exact \"last seen\" time")
+        case .confirmMediaSend:
+            return t("Подтверждать голосовые, стикеры и GIF", "Confirm voice, stickers and GIFs")
+        case .autoArchiveStrangers:
+            return t("Архивировать чаты от незнакомых", "Archive chats from strangers")
+        case .translateOnDevice:
+            return t("Перевод на устройстве", "On-device translation")
         }
     }
+
+    var chatsFilterHeader: String { return t("СКРЫВАТЬ СООБЩЕНИЯ СО СЛОВАМИ", "HIDE MESSAGES CONTAINING") }
+    var addFilterWord: String { return t("Добавить слово…", "Add a word…") }
+    var filterUsersHeader: String { return t("СКРЫТЫЕ ЛЮДИ", "HIDDEN PEOPLE") }
+    var filterFooter: String {
+        return t(
+            "В группах и каналах сообщения с этими словами (без учёта регистра) и сообщения скрытых людей не показываются на этом устройстве — без блокировки, никто об этом не узнает. Чтобы скрыть человека, нажмите и удерживайте его сообщение → «Скрывать сообщения автора». Нажмите на слово или человека в списке, чтобы убрать из фильтра. Изменения видны после повторного открытия чата.",
+            "In groups and channels, messages containing these words (case-insensitive) and messages from hidden people are not shown on this device — nobody is blocked or notified. To hide a person, long-press their message → \"Hide messages from this person\". Tap a word or person in the list to remove them. Changes show after reopening the chat."
+        )
+    }
+    var filterWordTitle: String { return t("Слово или фраза", "Word or phrase") }
+    var removeLabel: String { return t("Убрать", "Remove") }
+    var chatToolsHeader: String { return t("ЧАТЫ", "CHATS") }
+    var chatToolsFooter: String {
+        return t(
+            "Подтверждение спрашивает перед отправкой голосового (если отпустить кнопку записи), стикера или GIF. Архивирование отправляет в архив без звука новые личные чаты от тех, кого нет в контактах, — кроме ботов и служебных уведомлений Telegram; чаты, появившиеся до включения, не трогаются. «Перевести на устройстве» в меню сообщения использует переводчик iOS (iOS 17.4+): текст не уходит на серверы Telegram, языки один раз скачиваются в настройках iOS.",
+            "The confirmation asks before a voice message (when you release the record button), a sticker or a GIF is sent. Archiving moves new private chats from people not in your contacts to the archive, muted — except bots and Telegram's service notifications; chats from before you turned it on stay. \"Translate on device\" in the message menu uses the iOS translator (iOS 17.4+): the text does not go to Telegram's servers; languages are downloaded once in the iOS settings."
+        )
+    }
+    var privacyToolsHeader: String { return t("ПРИВАТНОСТЬ", "PRIVACY") }
+    var privacyToolsFooter: String {
+        return t(
+            "Ссылки: из отправляемых и открываемых ссылок убираются метки слежки — utm_*, fbclid, gclid, si= у YouTube и Spotify и подобные. Метаданные: у фото и видео, отправленных файлом (из галереи «как файл» или из «Файлов»), удаляются геопозиция, модель телефона и дата съёмки; сжатые фото Telegram и так отправляет без них. Тревожный жест: встряхните телефон — открытый чат закроется, а приложение заблокируется код-паролем (если он задан). Очистка кэша удаляет загруженные фото, видео, файлы и голосовые через несколько секунд после запуска; медиа сохранённых удалённых сообщений остаются.",
+            "Links: tracking parameters — utm_*, fbclid, gclid, YouTube and Spotify si= and the like — are removed from links you send and open. Metadata: photos and videos sent as files (from the gallery \"as file\" or from Files) lose their location, phone model and capture date; Telegram already sends compressed photos without them. Panic gesture: shake the phone to close the open chat and lock the app with the passcode (if one is set). Cache cleanup removes downloaded photos, videos, files and voice messages a few seconds after launch; the media of kept deleted messages stays."
+        )
+    }
+    var spyExtrasHeader: String { return t("ДОПОЛНИТЕЛЬНО", "EXTRAS") }
+    var spyExtrasFooter: String {
+        return t(
+            "Дата регистрации считается на устройстве по ID аккаунта и показывает примерный месяц. Точное время «был в сети» работает, когда собеседник его не скрывает.",
+            "The registration date is estimated on the device from the account ID and shows an approximate month. The exact \"last seen\" time works when the other person doesn't hide it."
+        )
+    }
+    var openJournal: String { return t("Журнал удалённых сообщений", "Deleted messages journal") }
 
     public func label(_ preset: IlvVoicePreset) -> String {
         switch preset {
@@ -358,8 +414,10 @@ private final class IlvPrivacyControllerArguments {
     let openPage: (IlvPage) -> Void
     let openURL: (String) -> Void
     let unlockChat: (Int64) -> Void
+    let remove: (IlvRemovable) -> Void
 
-    init(toggle: @escaping (IlvPrivacyOption, Bool) -> Void, setGhostMode: @escaping (Bool) -> Void, setFlag: @escaping (IlvFlag, Bool) -> Void, choose: @escaping (IlvChoice) -> Void, perform: @escaping (IlvPrivacyAction) -> Void, openPage: @escaping (IlvPage) -> Void, openURL: @escaping (String) -> Void, unlockChat: @escaping (Int64) -> Void) {
+    init(toggle: @escaping (IlvPrivacyOption, Bool) -> Void, setGhostMode: @escaping (Bool) -> Void, setFlag: @escaping (IlvFlag, Bool) -> Void, choose: @escaping (IlvChoice) -> Void, perform: @escaping (IlvPrivacyAction) -> Void, openPage: @escaping (IlvPage) -> Void, openURL: @escaping (String) -> Void, unlockChat: @escaping (Int64) -> Void, remove: @escaping (IlvRemovable) -> Void) {
+        self.remove = remove
         self.toggle = toggle
         self.setGhostMode = setGhostMode
         self.setFlag = setFlag
@@ -381,8 +439,9 @@ public enum IlvPage: Equatable {
     case security
     case tools
     case battery
+    case chats
 
-    static let categories: [IlvPage] = [.ghost, .messages, .media, .appearance, .battery, .security, .tools]
+    static let categories: [IlvPage] = [.ghost, .messages, .chats, .media, .appearance, .battery, .security, .tools]
 
     /// SF Symbol of the category row (the ghost page draws its own glyph).
     var symbol: String {
@@ -401,6 +460,8 @@ public enum IlvPage: Equatable {
             return "wrench.and.screwdriver"
         case .battery:
             return "battery.75percent"
+        case .chats:
+            return "bubble.left.and.bubble.right"
         }
     }
 }
@@ -477,6 +538,11 @@ private enum IlvPrivacySection: Int32 {
     case stories
     case lockedChats
     case deletedAlpha
+    case privacyTools
+    case spyExtras
+    case filterWords
+    case filterUsers
+    case chatTools
 }
 
 private enum IlvPrivacyAction: Equatable {
@@ -490,12 +556,14 @@ private enum IlvPrivacyAction: Equatable {
     case applyBatterySaving
     case openEnergySettings
     case lockChat
+    case openJournal
+    case addFilterWord
 
     var isDestructive: Bool {
         switch self {
         case .resetChats, .clearDeletedMarks, .clearDuress, .clearEditHistory:
             return true
-        case .exportChat, .disableLocation, .setDuress, .applyBatterySaving, .openEnergySettings, .lockChat:
+        case .exportChat, .disableLocation, .setDuress, .applyBatterySaving, .openEnergySettings, .lockChat, .openJournal, .addFilterWord:
             return false
         }
     }
@@ -516,11 +584,17 @@ private enum IlvChoice: Equatable {
     case duressAction(IlvDuress.Action)
 }
 
+private enum IlvRemovable: Equatable {
+    case filterWord(String)
+    case filterUser(Int64)
+}
+
 private enum IlvPrivacyEntry: ItemListNodeEntry {
     case hero(Int32, String, String)
     case category(Int32, IlvPage, String, String)
     case link(Int32, String, String, String)
     case lockedChat(Int32, Int64, String)
+    case removable(Int32, IlvPrivacySection, IlvRemovable, String)
     case header(Int32, IlvPrivacySection, String)
     case ghostMaster(Int32, String, Bool)
     case toggle(Int32, IlvPrivacySection, IlvPrivacyOption, String, Bool)
@@ -540,6 +614,8 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
             return IlvPrivacySection.links.rawValue
         case .lockedChat:
             return IlvPrivacySection.lockedChats.rawValue
+        case let .removable(_, section, _, _):
+            return section.rawValue
         case let .header(_, section, _):
             return section.rawValue
         case .ghostMaster:
@@ -568,6 +644,8 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
         case let .link(id, _, _, _):
             return id
         case let .lockedChat(id, _, _):
+            return id
+        case let .removable(id, _, _, _):
             return id
         case let .header(id, _, _):
             return id
@@ -604,6 +682,12 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
             }
         case let .lockedChat(lhsId, lhsPeerId, lhsTitle):
             if case let .lockedChat(rhsId, rhsPeerId, rhsTitle) = rhs, lhsId == rhsId, lhsPeerId == rhsPeerId, lhsTitle == rhsTitle {
+                return true
+            } else {
+                return false
+            }
+        case let .removable(lhsId, lhsSection, lhsValue, lhsTitle):
+            if case let .removable(rhsId, rhsSection, rhsValue, rhsTitle) = rhs, lhsId == rhsId, lhsSection == rhsSection, lhsValue == rhsValue, lhsTitle == rhsTitle {
                 return true
             } else {
                 return false
@@ -686,6 +770,10 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: IlvStrings().unlockLabel, labelStyle: .coloredText(presentationData.theme.list.itemDestructiveColor), sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 arguments.unlockChat(peerId)
             })
+        case let .removable(_, _, value, title):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: IlvStrings().removeLabel, labelStyle: .coloredText(presentationData.theme.list.itemDestructiveColor), sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
+                arguments.remove(value)
+            })
         case let .header(_, _, text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .ghostMaster(_, text, value):
@@ -731,6 +819,8 @@ private struct IlvPrivacyState: Equatable {
     var duressSet: Bool
     var duressAction: IlvDuress.Action
     var lockedChatIds: [Int64]
+    var filterWords: [String]
+    var filterUserIds: [Int64]
 
     static func current() -> IlvPrivacyState {
         var values: [IlvPrivacyOption: Bool] = [:]
@@ -738,7 +828,7 @@ private struct IlvPrivacyState: Equatable {
             values[option] = IlvPrivacy.isEnabled(option)
         }
         let coordinate = IlvLocationEmulation.coordinate
-        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount, deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideContactsTab: IlvTabs.hideContacts, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds)
+        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount, deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideContactsTab: IlvTabs.hideContacts, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted())
     }
 
     func value(_ option: IlvPrivacyOption) -> Bool {
@@ -766,6 +856,12 @@ private func ilvPage(of section: IlvPrivacySection) -> IlvPage {
         return .battery
     case .location, .tools:
         return .tools
+    case .privacyTools:
+        return .security
+    case .spyExtras:
+        return .messages
+    case .filterWords, .filterUsers, .chatTools:
+        return .chats
     }
 }
 
@@ -789,11 +885,11 @@ private func ilvRootEntries(state: IlvPrivacyState) -> [IlvPrivacyEntry] {
     return entries
 }
 
-private func ilvPrivacyEntries(state: IlvPrivacyState, showCallsTab: Bool, lockedChats: [(Int64, String)], page: IlvPage) -> [IlvPrivacyEntry] {
+private func ilvPrivacyEntries(state: IlvPrivacyState, showCallsTab: Bool, lockedChats: [(Int64, String)], hiddenUsers: [(Int64, String)], page: IlvPage) -> [IlvPrivacyEntry] {
     if page == .root {
         return ilvRootEntries(state: state)
     }
-    return ilvAllSettingsEntries(state: state, showCallsTab: showCallsTab, lockedChats: lockedChats).filter { entry in
+    return ilvAllSettingsEntries(state: state, showCallsTab: showCallsTab, lockedChats: lockedChats, hiddenUsers: hiddenUsers).filter { entry in
         guard let section = IlvPrivacySection(rawValue: entry.section) else {
             return false
         }
@@ -801,7 +897,7 @@ private func ilvPrivacyEntries(state: IlvPrivacyState, showCallsTab: Bool, locke
     }
 }
 
-private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, lockedChats: [(Int64, String)]) -> [IlvPrivacyEntry] {
+private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, lockedChats: [(Int64, String)], hiddenUsers: [(Int64, String)]) -> [IlvPrivacyEntry] {
     let strings = IlvStrings()
     var entries: [IlvPrivacyEntry] = []
 
@@ -828,7 +924,14 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     if state.editHistoryCount > 0 {
         entries.append(.action(38, .messages, .clearEditHistory, strings.clearEditHistory(state.editHistoryCount)))
     }
+    entries.append(.action(36, .messages, .openJournal, strings.openJournal))
     entries.append(.footer(39, .messages, strings.messagesFooter + "\n\n" + strings.editHistoryFooter))
+
+    entries.append(.header(160, .spyExtras, strings.spyExtrasHeader))
+    entries.append(.toggle(161, .spyExtras, .showRegistrationDate, strings.label(.showRegistrationDate), state.value(.showRegistrationDate)))
+    entries.append(.toggle(162, .spyExtras, .exactLastSeen, strings.label(.exactLastSeen), state.value(.exactLastSeen)))
+    entries.append(.toggle(163, .spyExtras, .secondsInTimestamps, strings.label(.secondsInTimestamps), state.value(.secondsInTimestamps)))
+    entries.append(.footer(179, .spyExtras, strings.spyExtrasFooter))
 
     entries.append(.header(140, .deletedAlpha, strings.deletedAlphaHeader))
     var deletedAlphaId: Int32 = 141
@@ -918,6 +1021,37 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.action(301, .tools, .exportChat, strings.exportChat))
     entries.append(.footer(319, .tools, strings.exportFooter))
 
+    entries.append(.header(500, .privacyTools, strings.privacyToolsHeader))
+    entries.append(.toggle(501, .privacyTools, .cleanLinks, strings.label(.cleanLinks), state.value(.cleanLinks)))
+    entries.append(.toggle(502, .privacyTools, .stripMetadata, strings.label(.stripMetadata), state.value(.stripMetadata)))
+    entries.append(.toggle(503, .privacyTools, .panicShake, strings.label(.panicShake), state.value(.panicShake)))
+    entries.append(.toggle(504, .privacyTools, .clearCacheOnLaunch, strings.label(.clearCacheOnLaunch), state.value(.clearCacheOnLaunch)))
+    entries.append(.footer(519, .privacyTools, strings.privacyToolsFooter))
+
+    entries.append(.header(600, .chatTools, strings.chatToolsHeader))
+    entries.append(.toggle(601, .chatTools, .confirmMediaSend, strings.label(.confirmMediaSend), state.value(.confirmMediaSend)))
+    entries.append(.toggle(602, .chatTools, .autoArchiveStrangers, strings.label(.autoArchiveStrangers), state.value(.autoArchiveStrangers)))
+    entries.append(.toggle(603, .chatTools, .translateOnDevice, strings.label(.translateOnDevice), state.value(.translateOnDevice)))
+    entries.append(.footer(619, .chatTools, strings.chatToolsFooter))
+
+    entries.append(.header(620, .filterWords, strings.chatsFilterHeader))
+    var filterId: Int32 = 621
+    for word in state.filterWords.prefix(150) {
+        entries.append(.removable(filterId, .filterWords, .filterWord(word), word))
+        filterId += 1
+    }
+    entries.append(.action(798, .filterWords, .addFilterWord, strings.addFilterWord))
+
+    if !hiddenUsers.isEmpty {
+        entries.append(.header(800, .filterUsers, strings.filterUsersHeader))
+        var hiddenId: Int32 = 801
+        for (userId, title) in hiddenUsers.prefix(150) {
+            entries.append(.removable(hiddenId, .filterUsers, .filterUser(userId), title))
+            hiddenId += 1
+        }
+    }
+    entries.append(.footer(999, hiddenUsers.isEmpty ? .filterWords : .filterUsers, strings.filterFooter))
+
     entries.append(.header(320, .network, strings.networkHeader))
     entries.append(.toggle(321, .network, .blockSponsored, strings.label(.blockSponsored), state.value(.blockSponsored)))
     entries.append(.footer(350, .network, strings.networkFooter))
@@ -988,6 +1122,22 @@ private func ilvPresentDuressPrompt(context: AccountContext, completion: @escapi
         }
         IlvDuress.set(code: first)
         completion(true)
+    }))
+    context.sharedContext.applicationBindings.presentNativeController(alert)
+}
+
+/// Asks for a word or phrase to hide.
+private func ilvPresentFilterWordPrompt(context: AccountContext, completion: @escaping () -> Void) {
+    let strings = IlvStrings()
+    let alert = UIAlertController(title: strings.filterWordTitle, message: nil, preferredStyle: .alert)
+    alert.addTextField(configurationHandler: { textField in
+        textField.autocorrectionType = .no
+        textField.autocapitalizationType = .none
+    })
+    alert.addAction(UIAlertAction(title: strings.cancel, style: .cancel, handler: nil))
+    alert.addAction(UIAlertAction(title: strings.save, style: .default, handler: { [weak alert] _ in
+        IlvFilter.addWord(alert?.textFields?.first?.text ?? "")
+        completion()
     }))
     context.sharedContext.applicationBindings.presentNativeController(alert)
 }
@@ -1080,6 +1230,12 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
             })
         case .openEnergySettings:
             pushControllerImpl?(energySavingSettingsScreen(context: context))
+        case .openJournal:
+            pushControllerImpl?(ilvDeletedJournalController(context: context))
+        case .addFilterWord:
+            ilvPresentFilterWordPrompt(context: context, completion: {
+                refresh()
+            })
         case .lockChat:
             let selection = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.doNotSearchMessages], hasContactSelector: false, title: strings.lockChat))
             selection.peerSelected = { [weak selection] peer, _ in
@@ -1095,6 +1251,14 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
         context.sharedContext.applicationBindings.openUrl(url)
     }, unlockChat: { peerId in
         IlvChatLock.setLocked(EnginePeer.Id(peerId), false)
+        refresh()
+    }, remove: { value in
+        switch value {
+        case let .filterWord(word):
+            IlvFilter.removeWord(word)
+        case let .filterUser(userId):
+            IlvFilter.setHidden(userId: EnginePeer.Id(userId), false)
+        }
         refresh()
     })
 
@@ -1119,11 +1283,32 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
         }
     }
 
-    let signal = combineLatest(context.sharedContext.presentationData, statePromise.get(), showCallsTab, lockedChats)
+    let hiddenUsers: Signal<[(Int64, String)], NoError> = statePromise.get()
+    |> map { state -> [Int64] in
+        return state.filterUserIds
+    }
+    |> distinctUntilChanged
+    |> mapToSignal { ids -> Signal<[(Int64, String)], NoError> in
+        if ids.isEmpty {
+            return .single([])
+        }
+        return context.engine.data.get(EngineDataMap(ids.map { TelegramEngine.EngineData.Item.Peer.Peer(id: EnginePeer.Id($0)) }))
+        |> map { peers -> [(Int64, String)] in
+            return ids.map { id -> (Int64, String) in
+                var title = "ID \(id)"
+                if let maybePeer = peers[EnginePeer.Id(id)], let peer = maybePeer {
+                    title = peer.compactDisplayTitle
+                }
+                return (id, title)
+            }
+        }
+    }
+
+    let signal = combineLatest(context.sharedContext.presentationData, statePromise.get(), showCallsTab, lockedChats, hiddenUsers)
     |> deliverOnMainQueue
-    |> map { presentationData, state, showCallsTab, lockedChats -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, state, showCallsTab, lockedChats, hiddenUsers -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(page == .root ? "" : strings.pageTitle(page)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: ilvPrivacyEntries(state: state, showCallsTab: showCallsTab, lockedChats: lockedChats, page: page), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: ilvPrivacyEntries(state: state, showCallsTab: showCallsTab, lockedChats: lockedChats, hiddenUsers: hiddenUsers, page: page), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 

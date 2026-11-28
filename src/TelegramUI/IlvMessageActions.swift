@@ -1,5 +1,6 @@
 // ilvtg — extra items in the message context menu: the edit history of a message, reading the
-// chat on demand while ghost mode is on for it, and saving a voice message as an M4A file.
+// chat on demand while ghost mode is on for it, saving view-once media and voice messages,
+// translation on the device and hiding the messages of a group member.
 // Copied into submodules/TelegramUI/Sources/Ilv/ by ci/prepare.py and added to the menu by the
 // edit "message-context-actions".
 
@@ -84,6 +85,27 @@ func ilvMessageContextActions(context: AccountContext, message: EngineRawMessage
             |> deliverOnMainQueue).startStandalone(completed: {
                 controllerInteraction.displayUndo(.info(title: nil, text: strings.t("Сохранено в галерею", "Saved to Gallery"), timeout: nil, customUndoText: nil))
             })
+        })))
+    }
+
+    if ilvCanTranslateOnDevice, !message.text.isEmpty {
+        let text = message.text
+        items.append(.action(ContextMenuActionItem(text: strings.t("Перевести на устройстве", "Translate on device"), icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.actionSheet.primaryTextColor)
+        }, action: { _, f in
+            f(.default)
+            let _ = ilvTranslateOnDevice(context: context, text: text)
+        })))
+    }
+
+    let namespace = message.id.peerId.namespace
+    if message.flags.contains(.Incoming), namespace == Namespaces.Peer.CloudGroup || namespace == Namespaces.Peer.CloudChannel, let author = message.author, author.id != message.id.peerId, author.id.namespace == Namespaces.Peer.CloudUser {
+        items.append(.action(ContextMenuActionItem(text: strings.t("Скрывать сообщения автора", "Hide messages from this person"), icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/EyeLocked"), color: theme.actionSheet.primaryTextColor)
+        }, action: { _, f in
+            f(.default)
+            IlvFilter.setHidden(userId: author.id, true)
+            controllerInteraction.displayUndo(.info(title: nil, text: strings.t("Сообщения скрыты на этом устройстве. Вернуть: Настройки → ilvtg → Чаты.", "Messages hidden on this device. Undo in Settings → ilvtg → Chats."), timeout: nil, customUndoText: nil))
         })))
     }
 

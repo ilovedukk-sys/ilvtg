@@ -83,6 +83,40 @@ class Tree:
         self._write(relpath, text[:begin] + new + text[finish:])
         self.applied.append(name)
 
+    def copy_binary(self, name: str, src: Path, relpath: str):
+        """Copies a binary file (an image); in a dry run only checks that the source exists."""
+        dst = self.source / relpath
+        if dst.exists() or relpath in self.pending:
+            raise SystemExit(f"[ilvtg] copy '{name}': {relpath} already exists")
+        if not src.is_file():
+            raise SystemExit(f"[ilvtg] copy '{name}': {src} is missing")
+        if self.dry_run:
+            self.pending[relpath] = ""
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+        self.applied.append(name)
+
+    def write(self, name: str, relpath: str, text: str):
+        """Creates or replaces a whole file."""
+        self._write_new(relpath, text)
+        self.applied.append(name)
+
+    def _write_new(self, relpath: str, text: str):
+        if self.dry_run:
+            self.pending[relpath] = text
+        else:
+            dst = self.source / relpath
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            write_exact(dst, text)
+
+    def remove(self, name: str, relpath: str):
+        if not (self.source / relpath).is_file():
+            raise SystemExit(f"[ilvtg] remove '{name}': {relpath} is missing")
+        if not self.dry_run:
+            (self.source / relpath).unlink()
+        self.applied.append(name)
+
     def append(self, name: str, relpath: str, text: str):
         current = self._read(relpath)
         if not current.endswith("\n"):
@@ -103,7 +137,7 @@ def ghost(t: Tree, name: str, relpath: str, method: str, feature: str, peer: str
 
 
 def privacy_layer(t: Tree):
-    for name in ["IlvStore", "IlvPrivacy", "IlvVoice", "IlvChatExport", "IlvAyuFeatures"]:
+    for name in ["IlvStore", "IlvPrivacy", "IlvVoice", "IlvChatExport", "IlvAyuFeatures", "IlvTools"]:
         t.copy("core-" + name, ROOT / f"src/TelegramCore/{name}.swift", CORE + f"Ilv/{name}.swift")
 
     # Single choke point for telemetry and sponsored content: both request entry points of
@@ -341,6 +375,8 @@ def settings_screen(t: Tree):
            "submodules/SettingsUI/Sources/Ilv/IlvPrivacyController.swift")
     t.copy("settings-hero", ROOT / "src/SettingsUI/IlvSettingsHeroItem.swift",
            "submodules/SettingsUI/Sources/Ilv/IlvSettingsHeroItem.swift")
+    t.copy("deleted-journal", ROOT / "src/SettingsUI/IlvJournalController.swift",
+           "submodules/SettingsUI/Sources/Ilv/IlvJournalController.swift")
 
     f = "submodules/SettingsUI/Sources/Privacy and Security/PrivacyAndSecurityController.swift"
     t.edit("pas-argument", f,
@@ -420,6 +456,9 @@ def profile(t: Tree):
            "    for section in InfoSection.allCases {\n",
            "    if let ilvIdItem = ilvPeerIdItem(data: data, presentationData: presentationData, interaction: interaction) {\n"
            "        items[.peerInfo]!.append(ilvIdItem)\n"
+           "    }\n"
+           "    if let ilvRegItem = ilvRegistrationItem(data: data, presentationData: presentationData) {\n"
+           "        items[.peerInfo]!.append(ilvRegItem)\n"
            "    }\n"
            "    var result: [(AnyHashable, [PeerInfoScreenItem])] = []\n"
            "    for section in InfoSection.allCases {\n")
@@ -893,6 +932,183 @@ def stories_and_locks(t: Tree, app: dict):
                "    <key>CADisableMinimumFrameDurationOnPhone</key>\n    <false/>\n")
 
 
+def more_features(t: Tree):
+    """Links, metadata, panic gesture, cache cleanup, exact times, message filter, confirmations
+    before sending, auto-archive and translation on the device."""
+    # Tracking parameters removed from outgoing links (after the copies of protected forwards).
+    t.edit("clean-links-send", CORE + "PendingMessages/EnqueueMessage.swift",
+           "    |> mapToSignal { messages in ilvPrepareGhostSending(account: account, peerId: peerId, messages: messages) }\n",
+           "    |> map { messages in ilvPrepareOutgoingPrivacy(messages) }\n"
+           "    |> mapToSignal { messages in ilvPrepareGhostSending(account: account, peerId: peerId, messages: messages) }\n")
+    # ...and from every link opened outside the app or in the in-app browser.
+    t.edit("clean-links-open", "submodules/TelegramUI/Sources/OpenUrl.swift",
+           "    // A login part hides the host a link opens (see `externalUrlWithLoginPart`).",
+           "    let url = IlvLinks.cleanedForOpening(url)\n"
+           "    // A login part hides the host a link opens (see `externalUrlWithLoginPart`).")
+
+    # Metadata removed from videos sent as files from the gallery and from files picked in Files.
+    t.edit("strip-metadata-video", "submodules/TelegramUI/Components/Resources/FetchVideoMediaResource/Sources/FetchVideoMediaResource.swift",
+           "                                subscriber.putNext(.copyLocalItem(AVURLAssetCopyItem(url: asset.url)))\n",
+           "                                if let ilvStripped = IlvMetadata.strippedCopy(of: asset.url) {\n"
+           "                                    subscriber.putNext(.moveTempFile(file: ilvStripped))\n"
+           "                                } else {\n"
+           "                                    subscriber.putNext(.copyLocalItem(AVURLAssetCopyItem(url: asset.url)))\n"
+           "                                }\n")
+    t.edit("strip-metadata-files", "submodules/ICloudResources/Sources/ICloudResources.swift",
+           "                subscriber.putNext(.copyLocalItem(ICloudFileResourceCopyItem(url: url)))\n",
+           "                if let ilvStripped = IlvMetadata.strippedCopy(of: url) {\n"
+           "                    subscriber.putNext(.moveTempFile(file: ilvStripped))\n"
+           "                } else {\n"
+           "                    subscriber.putNext(.copyLocalItem(ICloudFileResourceCopyItem(url: url)))\n"
+           "                }\n")
+
+    # Panic gesture: shaking the phone closes the open chat and locks the app.
+    t.edit("panic-shake", "submodules/TelegramUI/Sources/AppDelegate.swift",
+           "                return (self.mainWindow?.viewController as? TelegramRootController)?.chatListController?.lockViewFrame\n"
+           "            })\n",
+           "                return (self.mainWindow?.viewController as? TelegramRootController)?.chatListController?.lockViewFrame\n"
+           "            })\n"
+           "            self.mainWindow.motionShake = { [weak self, weak appLockContext] in\n"
+           "                guard IlvPrivacy.isEnabled(.panicShake) else {\n"
+           "                    return\n"
+           "                }\n"
+           "                self?.mainWindow?.viewController?.view.endEditing(true)\n"
+           "                (self?.mainWindow?.viewController as? TelegramRootController)?.popToRoot(animated: false)\n"
+           "                appLockContext?.lock()\n"
+           "            }\n")
+
+    # Once per account and launch: cache cleanup and the watcher for chats from strangers.
+    t.edit("account-started", "submodules/TelegramUI/Sources/AccountContext.swift",
+           "        if !temp {\n"
+           "            let currentCountriesConfiguration = self.currentCountriesConfiguration\n",
+           "        if !temp {\n"
+           "            ilvAccountStarted(account: account)\n"
+           "            let currentCountriesConfiguration = self.currentCountriesConfiguration\n")
+
+    # Seconds in message times.
+    t.edit("message-seconds", "submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift",
+           "    var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)\n",
+           "    var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat, withSeconds: IlvPrivacy.isEnabled(.secondsInTimestamps))\n")
+
+    # Exact "last seen": the time instead of "5 minutes ago", and with older dates too.
+    f = "submodules/TelegramStringFormatting/Sources/PresenceStrings.swift"
+    t.edit("exact-last-seen", f,
+           "    case let .present(statusTimestamp):\n"
+           "        if statusTimestamp >= timestamp {\n"
+           "            return (strings.Presence_online, true)\n"
+           "        } else {\n"
+           "            let difference = timestamp - statusTimestamp\n"
+           "            if difference < 60 {\n",
+           "    case let .present(statusTimestamp):\n"
+           "        let expanded = expanded || IlvPrivacy.isEnabled(.exactLastSeen)\n"
+           "        if statusTimestamp >= timestamp {\n"
+           "            return (strings.Presence_online, true)\n"
+           "        } else {\n"
+           "            let difference = timestamp - statusTimestamp\n"
+           "            if difference < 60 && !expanded {\n")
+    t.edit("exact-last-seen-date", f,
+           "                    return (strings.LastSeen_AtDate(stringForTimestamp(day: timeinfo.tm_mday, month: timeinfo.tm_mon + 1, year: timeinfo.tm_year, dateTimeFormat: dateTimeFormat)).string, false)\n",
+           "                    return (strings.LastSeen_AtDate(stringForTimestamp(day: timeinfo.tm_mday, month: timeinfo.tm_mon + 1, year: timeinfo.tm_year, dateTimeFormat: dateTimeFormat) + (expanded ? \" \" + stringForShortTimestamp(hours: timeinfo.tm_hour, minutes: timeinfo.tm_min, dateTimeFormat: dateTimeFormat) : \"\")).string, false)\n",
+           count=2)
+
+    # Messages hidden by the word and people filter.
+    t.edit("message-filter", "submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift",
+           "        if pendingRemovedMessages.contains(message.id) {\n"
+           "            continue\n"
+           "        }\n",
+           "        if pendingRemovedMessages.contains(message.id) {\n"
+           "            continue\n"
+           "        }\n"
+           "        if IlvFilter.hides(message) {\n"
+           "            continue\n"
+           "        }\n")
+
+    # A confirmation before voice messages, stickers and GIFs are sent; translation on the device.
+    t.copy("chat-extras-source", ROOT / "src/TelegramUI/IlvChatExtras.swift",
+           "submodules/TelegramUI/Sources/Ilv/IlvChatExtras.swift")
+    t.edit("confirm-media-send", "submodules/TelegramUI/Sources/ChatController.swift",
+           "    func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false) {\n",
+           "    func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false) {\n"
+           "        if !commit, ilvConfirmSendIfNeeded(context: self.context, messages: messages, present: { [weak self] controller in\n"
+           "            self?.present(controller, in: .window(.root))\n"
+           "        }, send: { [weak self] in\n"
+           "            IlvSendConfirm.bypass = true\n"
+           "            self?.sendMessages(messages, media: media, postpone: postpone, commit: commit)\n"
+           "            IlvSendConfirm.bypass = false\n"
+           "        }) {\n"
+           "            return\n"
+           "        }\n")
+
+
+def png_size(path: Path):
+    data = path.read_bytes()[:24]
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+ICON_JSON = """{
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "icon.png",
+          "name" : "icon"
+        }
+      ],
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0.5
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : "shared"
+  }
+}
+"""
+
+LOGO_IMAGESET_JSON = """{
+  "images" : [
+    {
+      "idiom" : "universal",
+      "filename" : "logo.png"
+    }
+  ],
+  "info" : {
+    "version" : 1,
+    "author" : "xcode"
+  }
+}
+"""
+
+
+def custom_icon(t: Tree):
+    """branding/icon.png (square PNG, 1024x1024 recommended) replaces the app icon and the logo
+    in the ilvtg settings. Without the file the upstream icon stays."""
+    icon = ROOT / "branding" / "icon.png"
+    if not icon.is_file():
+        return
+    size = png_size(icon)
+    if size is None:
+        raise SystemExit("[ilvtg] branding/icon.png is not a PNG file")
+    if size[0] != size[1] or size[0] < 512:
+        raise SystemExit(f"[ilvtg] branding/icon.png must be square and at least 512x512, it is {size[0]}x{size[1]}")
+    d = "Telegram/Telegram-iOS/Telegram.icon/"
+    t.remove("icon-remove-plane", d + "Assets/Plane.svg")
+    t.remove("icon-remove-oval", d + "Assets/Oval.svg")
+    t.copy_binary("icon-image", icon, d + "Assets/icon.png")
+    t.write("icon-json", d + "icon.json", ICON_JSON)
+    logo = "submodules/TelegramUI/Images.xcassets/IlvLogo.imageset/"
+    t.copy_binary("logo-image", icon, logo + "logo.png")
+    t.write("logo-json", logo + "Contents.json", LOGO_IMAGESET_JSON)
+
+
 def sideload_compat(t: Tree):
     # The app passcode is kept in the Keychain under the App Group as access group. Re-signed
     # sideloaded installs usually lack the App Group, so saving the passcode fails; use the app's
@@ -1000,6 +1216,8 @@ def main():
     extras(t)
     stories_and_locks(t, app)
     chat_ui(t)
+    more_features(t)
+    custom_icon(t)
     sideload_compat(t)
     branding(t, app)
     build_tweaks(t, app)
