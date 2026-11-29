@@ -111,3 +111,23 @@ func ilvRegistrationItem(data: PeerInfoScreenData, presentationData: Presentatio
     return PeerInfoScreenLabeledValueItem(id: 99_001, label: ru ? "Регистрация (примерно)" : "Registered (approx.)", text: text, textColor: .primary, action: nil, requestLayout: { _ in
     })
 }
+
+/// "Earlier: …" — names, usernames and avatar changes ilvtg noticed, newest first.
+func ilvProfileHistoryItem(data: PeerInfoScreenData) -> PeerInfoScreenItem? {
+    guard let peer = data.peer, case .user = peer else {
+        return nil
+    }
+    let changes = IlvProfileHistory.changes(peer.id)
+    if changes.isEmpty {
+        return nil
+    }
+    let ru = (Locale.preferredLanguages.first ?? "").hasPrefix("ru")
+    let formatter = DateFormatter()
+    formatter.dateStyle = .short
+    formatter.timeStyle = .none
+    let text = changes.prefix(6).map { change in
+        return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(change.date))) + " — " + change.text
+    }.joined(separator: "\n")
+    return PeerInfoScreenLabeledValueItem(id: 99_002, label: ru ? "Раньше" : "Earlier", text: text, textColor: .primary, textBehavior: .multiLine(maxLines: 8, enabledEntities: []), action: nil, requestLayout: { _ in
+    })
+}

@@ -282,6 +282,12 @@ public struct IlvStrings {
             return t("Архивировать чаты от незнакомых", "Archive chats from strangers")
         case .translateOnDevice:
             return t("Перевод на устройстве", "On-device translation")
+        case .appSwitcherShield:
+            return t("Скрывать чат в переключателе приложений", "Hide chats in the app switcher")
+        case .localTranscription:
+            return t("Расшифровка голосовых на устройстве", "On-device voice transcription")
+        case .notifyTrackedOnline:
+            return t("Уведомлять, когда отслеживаемые в сети", "Alert when tracked people are online")
         }
     }
 
@@ -299,15 +305,15 @@ public struct IlvStrings {
     var chatToolsHeader: String { return t("ЧАТЫ", "CHATS") }
     var chatToolsFooter: String {
         return t(
-            "Подтверждение спрашивает перед отправкой голосового (если отпустить кнопку записи), стикера или GIF. Архивирование отправляет в архив без звука новые личные чаты от тех, кого нет в контактах, — кроме ботов и служебных уведомлений Telegram; чаты, появившиеся до включения, не трогаются. «Перевести на устройстве» в меню сообщения использует переводчик iOS (iOS 17.4+): текст не уходит на серверы Telegram, языки один раз скачиваются в настройках iOS.",
-            "The confirmation asks before a voice message (when you release the record button), a sticker or a GIF is sent. Archiving moves new private chats from people not in your contacts to the archive, muted — except bots and Telegram's service notifications; chats from before you turned it on stay. \"Translate on device\" in the message menu uses the iOS translator (iOS 17.4+): the text does not go to Telegram's servers; languages are downloaded once in the iOS settings."
+            "Подтверждение спрашивает перед отправкой голосового (если отпустить кнопку записи), стикера или GIF. Архивирование отправляет в архив без звука новые личные чаты от тех, кого нет в контактах, — кроме ботов и служебных уведомлений Telegram; чаты, появившиеся до включения, не трогаются. «Перевести на устройстве» в меню сообщения использует переводчик iOS (iOS 17.4+): текст не уходит на серверы Telegram, языки один раз скачиваются в настройках iOS. Расшифровка голосовых: кнопка «→А» на голосовом работает без Premium, речь распознаёт iOS прямо на телефоне. Шаблоны: напишите /имя и отправьте — уйдёт сохранённый текст. Свой текст перед отправкой можно перевести системным меню: выделите текст → «Перевести» → «Заменить переводом».",
+            "The confirmation asks before a voice message (when you release the record button), a sticker or a GIF is sent. Archiving moves new private chats from people not in your contacts to the archive, muted — except bots and Telegram's service notifications; chats from before you turned it on stay. \"Translate on device\" in the message menu uses the iOS translator (iOS 17.4+): the text does not go to Telegram's servers; languages are downloaded once in the iOS settings. Voice transcription: the "→A" button on voice messages works without Premium, iOS recognizes the speech on the phone. Templates: type /name and send it — the saved text goes instead. To translate your own text before sending, select it → Translate → Replace with Translation."
         )
     }
     var privacyToolsHeader: String { return t("ПРИВАТНОСТЬ", "PRIVACY") }
     var privacyToolsFooter: String {
         return t(
-            "Ссылки: из отправляемых и открываемых ссылок убираются метки слежки — utm_*, fbclid, gclid, si= у YouTube и Spotify и подобные. Метаданные: у фото и видео, отправленных файлом (из галереи «как файл» или из «Файлов»), удаляются геопозиция, модель телефона и дата съёмки; сжатые фото Telegram и так отправляет без них. Тревожный жест: встряхните телефон — открытый чат закроется, а приложение заблокируется код-паролем (если он задан). Очистка кэша удаляет загруженные фото, видео, файлы и голосовые через несколько секунд после запуска; медиа сохранённых удалённых сообщений остаются.",
-            "Links: tracking parameters — utm_*, fbclid, gclid, YouTube and Spotify si= and the like — are removed from links you send and open. Metadata: photos and videos sent as files (from the gallery \"as file\" or from Files) lose their location, phone model and capture date; Telegram already sends compressed photos without them. Panic gesture: shake the phone to close the open chat and lock the app with the passcode (if one is set). Cache cleanup removes downloaded photos, videos, files and voice messages a few seconds after launch; the media of kept deleted messages stays."
+            "Ссылки: из отправляемых и открываемых ссылок убираются метки слежки — utm_*, fbclid, gclid, si= у YouTube и Spotify и подобные. Метаданные: у фото и видео, отправленных файлом (из галереи «как файл» или из «Файлов»), удаляются геопозиция, модель телефона и дата съёмки; сжатые фото Telegram и так отправляет без них. Тревожный жест: встряхните телефон — открытый чат закроется, а приложение заблокируется код-паролем (если он задан). Очистка кэша удаляет загруженные фото, видео, файлы и голосовые через несколько секунд после запуска; медиа сохранённых удалённых сообщений остаются. В переключателе приложений вместо переписки виден логотип. Скрытые чаты пропадают из списка чатов и открываются только отсюда после Face ID.",
+            "Links: tracking parameters — utm_*, fbclid, gclid, YouTube and Spotify si= and the like — are removed from links you send and open. Metadata: photos and videos sent as files (from the gallery \"as file\" or from Files) lose their location, phone model and capture date; Telegram already sends compressed photos without them. Panic gesture: shake the phone to close the open chat and lock the app with the passcode (if one is set). Cache cleanup removes downloaded photos, videos, files and voice messages a few seconds after launch; the media of kept deleted messages stays. The app switcher shows the logo instead of your chats. Hidden chats disappear from the chat list and open only from here after Face ID."
         )
     }
     var spyExtrasHeader: String { return t("ДОПОЛНИТЕЛЬНО", "EXTRAS") }
@@ -559,12 +565,17 @@ private enum IlvPrivacyAction: Equatable {
     case openJournal
     case addFilterWord
     case openAppIcons
+    case openHiddenChats
+    case openTracking
+    case openTemplates
+    case openTextSize
+    case renameTabs
 
     var isDestructive: Bool {
         switch self {
         case .resetChats, .clearDeletedMarks, .clearDuress, .clearEditHistory:
             return true
-        case .exportChat, .disableLocation, .setDuress, .applyBatterySaving, .openEnergySettings, .lockChat, .openJournal, .addFilterWord, .openAppIcons:
+        case .exportChat, .disableLocation, .setDuress, .applyBatterySaving, .openEnergySettings, .lockChat, .openJournal, .addFilterWord, .openAppIcons, .openHiddenChats, .openTracking, .openTemplates, .openTextSize, .renameTabs:
             return false
         }
     }
@@ -583,6 +594,7 @@ private enum IlvChoice: Equatable {
     case bubbleAlpha(Double)
     case deletedAlpha(Double)
     case duressAction(IlvDuress.Action)
+    case tabOrder(String)
 }
 
 private enum IlvRemovable: Equatable {
@@ -822,6 +834,7 @@ private struct IlvPrivacyState: Equatable {
     var lockedChatIds: [Int64]
     var filterWords: [String]
     var filterUserIds: [Int64]
+    var tabOrder: String
 
     static func current() -> IlvPrivacyState {
         var values: [IlvPrivacyOption: Bool] = [:]
@@ -829,7 +842,7 @@ private struct IlvPrivacyState: Equatable {
             values[option] = IlvPrivacy.isEnabled(option)
         }
         let coordinate = IlvLocationEmulation.coordinate
-        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount, deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideContactsTab: IlvTabs.hideContacts, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted())
+        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount, deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideContactsTab: IlvTabs.hideContacts, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order)
     }
 
     func value(_ option: IlvPrivacyOption) -> Bool {
@@ -932,6 +945,8 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.toggle(161, .spyExtras, .showRegistrationDate, strings.label(.showRegistrationDate), state.value(.showRegistrationDate)))
     entries.append(.toggle(162, .spyExtras, .exactLastSeen, strings.label(.exactLastSeen), state.value(.exactLastSeen)))
     entries.append(.toggle(163, .spyExtras, .secondsInTimestamps, strings.label(.secondsInTimestamps), state.value(.secondsInTimestamps)))
+    entries.append(.toggle(164, .spyExtras, .notifyTrackedOnline, strings.label(.notifyTrackedOnline), state.value(.notifyTrackedOnline)))
+    entries.append(.action(165, .spyExtras, .openTracking, strings.t("Слежка за активностью…", "Activity tracking…")))
     entries.append(.footer(179, .spyExtras, strings.spyExtrasFooter))
 
     entries.append(.header(140, .deletedAlpha, strings.deletedAlphaHeader))
@@ -964,6 +979,7 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.toggle(203, .appearance, .showPeerId, strings.label(.showPeerId), state.value(.showPeerId)))
     entries.append(.toggle(204, .appearance, .hidePremiumPromos, strings.label(.hidePremiumPromos), state.value(.hidePremiumPromos)))
     entries.append(.action(205, .appearance, .openAppIcons, strings.t("Иконка приложения…", "App icon…")))
+    entries.append(.action(206, .appearance, .openTextSize, strings.t("Размер текста и скругление сообщений…", "Text size and message corners…")))
     entries.append(.footer(219, .appearance, strings.appearanceFooter + "\n\n" + strings.streamerFooter))
 
     entries.append(.header(220, .bubbleAlpha, strings.bubbleAlphaHeader))
@@ -977,6 +993,10 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.flag(241, .tabs, .showContactsTab, strings.showContactsTab, !state.hideContactsTab))
     entries.append(.flag(242, .tabs, .showCallsTab, strings.showCallsTab, showCallsTab))
     entries.append(.flag(243, .tabs, .showTabTitles, strings.showTabTitles, !state.hideTabTitles))
+    entries.append(.choice(244, .tabs, .tabOrder("standard"), strings.t("Порядок: стандартный", "Order: standard"), state.tabOrder == "standard"))
+    entries.append(.choice(245, .tabs, .tabOrder("chatsFirst"), strings.t("Порядок: чаты первыми", "Order: chats first"), state.tabOrder == "chatsFirst"))
+    entries.append(.choice(246, .tabs, .tabOrder("chatsLast"), strings.t("Порядок: чаты справа", "Order: chats on the right"), state.tabOrder == "chatsLast"))
+    entries.append(.action(247, .tabs, .renameTabs, strings.t("Переименовать вкладку…", "Rename a tab…")))
 
     entries.append(.header(260, .location, strings.locationHeader))
     if let latitude = state.emulatedLatitude, let longitude = state.emulatedLongitude {
@@ -1028,12 +1048,16 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.toggle(502, .privacyTools, .stripMetadata, strings.label(.stripMetadata), state.value(.stripMetadata)))
     entries.append(.toggle(503, .privacyTools, .panicShake, strings.label(.panicShake), state.value(.panicShake)))
     entries.append(.toggle(504, .privacyTools, .clearCacheOnLaunch, strings.label(.clearCacheOnLaunch), state.value(.clearCacheOnLaunch)))
+    entries.append(.toggle(505, .privacyTools, .appSwitcherShield, strings.label(.appSwitcherShield), state.value(.appSwitcherShield)))
+    entries.append(.action(506, .privacyTools, .openHiddenChats, strings.t("Скрытые чаты…", "Hidden chats…")))
     entries.append(.footer(519, .privacyTools, strings.privacyToolsFooter))
 
     entries.append(.header(600, .chatTools, strings.chatToolsHeader))
     entries.append(.toggle(601, .chatTools, .confirmMediaSend, strings.label(.confirmMediaSend), state.value(.confirmMediaSend)))
     entries.append(.toggle(602, .chatTools, .autoArchiveStrangers, strings.label(.autoArchiveStrangers), state.value(.autoArchiveStrangers)))
     entries.append(.toggle(603, .chatTools, .translateOnDevice, strings.label(.translateOnDevice), state.value(.translateOnDevice)))
+    entries.append(.toggle(604, .chatTools, .localTranscription, strings.label(.localTranscription), state.value(.localTranscription)))
+    entries.append(.action(605, .chatTools, .openTemplates, strings.t("Шаблоны сообщений…", "Message templates…")))
     entries.append(.footer(619, .chatTools, strings.chatToolsFooter))
 
     entries.append(.header(620, .filterWords, strings.chatsFilterHeader))
@@ -1128,6 +1152,34 @@ private func ilvPresentDuressPrompt(context: AccountContext, completion: @escapi
     context.sharedContext.applicationBindings.presentNativeController(alert)
 }
 
+/// Picks a tab, then asks for its new title (empty: Telegram's title).
+private func ilvPresentTabRename(context: AccountContext) {
+    let strings = IlvStrings()
+    let presentationStrings = context.sharedContext.currentPresentationData.with { $0 }.strings
+    let tabs = [presentationStrings.DialogList_Title, presentationStrings.Contacts_Title, presentationStrings.Calls_TabTitle, presentationStrings.Settings_Title]
+    let sheet = UIAlertController(title: strings.t("Какую вкладку переименовать?", "Which tab?"), message: nil, preferredStyle: .actionSheet)
+    for original in tabs {
+        let current = IlvTabs.titles[original] ?? original
+        sheet.addAction(UIAlertAction(title: current, style: .default, handler: { _ in
+            let alert = UIAlertController(title: original, message: strings.t("Оставьте пустым, чтобы вернуть стандартное название.", "Leave empty for the default title."), preferredStyle: .alert)
+            alert.addTextField(configurationHandler: { field in
+                field.text = IlvTabs.titles[original]
+                field.placeholder = original
+            })
+            alert.addAction(UIAlertAction(title: strings.cancel, style: .cancel, handler: nil))
+            alert.addAction(UIAlertAction(title: strings.save, style: .default, handler: { [weak alert] _ in
+                let value = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                var titles = IlvTabs.titles
+                titles[original] = value.isEmpty ? nil : String(value.prefix(20))
+                IlvTabs.titles = titles
+            }))
+            context.sharedContext.applicationBindings.presentNativeController(alert)
+        }))
+    }
+    sheet.addAction(UIAlertAction(title: strings.cancel, style: .cancel, handler: nil))
+    context.sharedContext.applicationBindings.presentNativeController(sheet)
+}
+
 /// Asks for a word or phrase to hide.
 private func ilvPresentFilterWordPrompt(context: AccountContext, completion: @escaping () -> Void) {
     let strings = IlvStrings()
@@ -1190,6 +1242,8 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
             IlvAppearance.deletedMessageAlpha = value
         case let .duressAction(action):
             IlvDuress.action = action
+        case let .tabOrder(order):
+            IlvTabs.order = order
         }
         refresh()
     }, perform: { action in
@@ -1234,6 +1288,18 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
             pushControllerImpl?(energySavingSettingsScreen(context: context))
         case .openJournal:
             pushControllerImpl?(ilvDeletedJournalController(context: context))
+        case .openHiddenChats:
+            ilvOpenHiddenChats(context: context, push: { controller in
+                pushControllerImpl?(controller)
+            })
+        case .openTracking:
+            pushControllerImpl?(ilvTrackingController(context: context))
+        case .openTemplates:
+            pushControllerImpl?(ilvTemplatesController(context: context))
+        case .openTextSize:
+            pushControllerImpl?(themeSettingsController(context: context, focusOnItemTag: .fontSize))
+        case .renameTabs:
+            ilvPresentTabRename(context: context)
         case .openAppIcons:
             pushControllerImpl?(themeSettingsController(context: context, focusOnItemTag: .icon))
         case .addFilterWord:

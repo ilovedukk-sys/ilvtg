@@ -21,8 +21,8 @@ public final class IlvStore {
 
     /// Keys other modules (which cannot link TelegramCore) still read from UserDefaults. They hold
     /// no personal data: bubble opacity, whether tab titles are shown and whether screenshots are
-    /// allowed (read by UIKitRuntimeUtils, edit "screenshots-allowed").
-    private static let mirroredToUserDefaults: Set<String> = ["ilvtg.bubbleAlpha", "ilvtg.tabs.hideTitles", "ilvtg.privacy.hideScreenshots"]
+    /// allowed (read by UIKitRuntimeUtils, edit "screenshots-allowed") and custom tab titles.
+    private static let mirroredToUserDefaults: Set<String> = ["ilvtg.bubbleAlpha", "ilvtg.tabs.hideTitles", "ilvtg.privacy.hideScreenshots", "ilvtg.tabs.titles"]
 
     /// Application Support/ilvtg, created on demand and excluded from backups.
     public static var directory: URL? {

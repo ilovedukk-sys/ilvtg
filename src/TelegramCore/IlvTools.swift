@@ -132,16 +132,25 @@ public enum IlvLinks {
 /// Tracking parameters are removed from the links in outgoing messages. Edit "clean-links-send"
 /// runs this in enqueueMessages.
 func ilvPrepareOutgoingPrivacy(_ messages: [(Bool, EnqueueMessage)]) -> [(Bool, EnqueueMessage)] {
-    guard IlvPrivacy.isEnabled(.cleanLinks) else {
-        return messages
-    }
     return messages.map { transformed, message -> (Bool, EnqueueMessage) in
-        guard case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets) = message else {
+        guard case let .message(originalText, originalAttributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets) = message else {
             return (transformed, message)
         }
+        var text = originalText
+        var attributes = originalAttributes
+        var changed = false
+        // "/name" of a saved template becomes its text.
+        if mediaReference == nil, let expanded = IlvTemplates.expand(text) {
+            text = expanded
+            attributes = attributes.filter { !($0 is TextEntitiesMessageAttribute) }
+            changed = true
+        }
         let entities = (attributes.first(where: { $0 is TextEntitiesMessageAttribute }) as? TextEntitiesMessageAttribute)?.entities ?? []
-        guard let cleaned = IlvLinks.cleaned(text: text, entities: entities) else {
-            return (transformed, message)
+        guard IlvPrivacy.isEnabled(.cleanLinks), let cleaned = IlvLinks.cleaned(text: text, entities: entities) else {
+            if !changed {
+                return (transformed, message)
+            }
+            return (transformed, .message(text: text, attributes: attributes, inlineStickers: inlineStickers, mediaReference: mediaReference, threadId: threadId, replyToMessageId: replyToMessageId, replyToStoryId: replyToStoryId, localGroupingKey: localGroupingKey, correlationId: correlationId, bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets))
         }
         var updatedAttributes = attributes.filter { !($0 is TextEntitiesMessageAttribute) }
         if !cleaned.1.isEmpty {
@@ -442,6 +451,7 @@ public func ilvAccountStarted(account: Account) {
     if !isNew {
         return
     }
+    IlvGhostRead.install()
     if IlvPrivacy.isEnabled(.clearCacheOnLaunch) {
         // A few seconds after launch, so the first screens load first.
         let _ = (Signal<Void, NoError>.single(Void())
@@ -450,7 +460,9 @@ public func ilvAccountStarted(account: Account) {
             return ilvClearCache(account: account)
         }).start()
     }
-    let disposable = ilvWatchStrangerChats(account: account)
+    let disposable = DisposableSet()
+    disposable.add(ilvWatchStrangerChats(account: account))
+    disposable.add(IlvTracking.start(account: account))
     ilvAccountWatchers.lock.lock()
     ilvAccountWatchers.disposables[account.peerId] = disposable
     ilvAccountWatchers.lock.unlock()

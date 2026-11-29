@@ -78,10 +78,16 @@ public enum IlvPrivacyOption: String, CaseIterable {
     case autoArchiveStrangers
     /// "Translate on device" in the message menu.
     case translateOnDevice
+    /// The app switcher shows the logo instead of the open chat.
+    case appSwitcherShield
+    /// Voice messages are transcribed by iOS on the device, without Premium.
+    case localTranscription
+    /// An alert when a tracked person comes online.
+    case notifyTrackedOnline
 
     public var defaultValue: Bool {
         switch self {
-        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice:
+        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline:
             return true
         case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers:
             return false
@@ -618,6 +624,29 @@ public enum IlvTabs {
         versionPromise.set(versionCounter.modify { $0 + 1 })
     }
 
+    /// Tab order: "standard" (Contacts, Calls, Chats, Settings), "chatsFirst" or "chatsLast".
+    public static var order: String {
+        get {
+            return IlvStore.shared.string(forKey: "ilvtg.tabs.order") ?? "standard"
+        }
+        set {
+            IlvStore.shared.set(newValue, forKey: "ilvtg.tabs.order")
+            notify()
+        }
+    }
+
+    /// Custom tab titles, by the title Telegram gives the tab. Read by TabBarComponent from
+    /// UserDefaults (mirrored key).
+    public static var titles: [String: String] {
+        get {
+            return (IlvStore.shared.dictionary(forKey: "ilvtg.tabs.titles") as? [String: String]) ?? [:]
+        }
+        set {
+            IlvStore.shared.set(newValue, forKey: "ilvtg.tabs.titles")
+            notify()
+        }
+    }
+
     /// Fires after the first change, then on every change.
     public static var changed: Signal<Void, NoError> {
         return versionPromise.get() |> filter { $0 > 0 } |> map { _ in Void() }
@@ -645,5 +674,66 @@ public enum IlvChatLock {
             ids.append(peerId.toInt64())
         }
         IlvStore.shared.set(ids.map { NSNumber(value: $0) }, forKey: key)
+    }
+}
+
+// MARK: - Reading in ghost mode
+
+/// Chats read on this device while ghost mode kept the read receipt from the server. The server
+/// still reports them unread, and Telegram resets local read marks to the server's whenever it
+/// reloads chats; the mark kept here is applied again after every such reset (edits
+/// "ghost-read-*"), so the chat stays read here and unread for the sender.
+public enum IlvGhostRead {
+    private static let key = "ilvtg.ghost.readFloor"
+
+    static func floor(_ peerId: PeerId) -> Int32? {
+        guard let values = IlvStore.shared.dictionary(forKey: key) as? [String: NSNumber] else {
+            return nil
+        }
+        return values[String(peerId.toInt64())]?.int32Value
+    }
+
+    static func record(_ peerId: PeerId, maxIncomingReadId: Int32) {
+        install()
+        var values = (IlvStore.shared.dictionary(forKey: key) as? [String: NSNumber]) ?? [:]
+        let peerKey = String(peerId.toInt64())
+        if let current = values[peerKey]?.int32Value, current >= maxIncomingReadId {
+            return
+        }
+        values[peerKey] = NSNumber(value: maxIncomingReadId)
+        if values.count > 3000, let anyKey = values.keys.first(where: { $0 != peerKey }) {
+            values.removeValue(forKey: anyKey)
+        }
+        IlvStore.shared.set(values, forKey: key)
+    }
+
+    private final class Throttle: @unchecked Sendable {
+        let lock = NSLock()
+        var applied: [PeerId: [Double]] = [:]
+    }
+    private static let throttle = Throttle()
+
+    /// Lets Postbox ask for the kept mark (edit "ghost-read-floor-hook"). If a chat's mark is
+    /// applied again and again within a minute (the server and the device keep disagreeing, for
+    /// example over a gap in the history), the server's state wins for now instead of looping.
+    public static func install() {
+        if postboxIncomingReadFloor == nil {
+            postboxIncomingReadFloor = { peerId in
+                guard let value = IlvGhostRead.floor(peerId) else {
+                    return nil
+                }
+                let now = CFAbsoluteTimeGetCurrent()
+                throttle.lock.lock()
+                defer { throttle.lock.unlock() }
+                var times = (throttle.applied[peerId] ?? []).filter { now - $0 < 60.0 }
+                if times.count >= 5 {
+                    throttle.applied[peerId] = times
+                    return nil
+                }
+                times.append(now)
+                throttle.applied[peerId] = times
+                return value
+            }
+        }
     }
 }

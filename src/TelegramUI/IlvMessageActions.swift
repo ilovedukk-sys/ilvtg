@@ -98,6 +98,22 @@ func ilvMessageContextActions(context: AccountContext, message: EngineRawMessage
         })))
     }
 
+    items.append(.action(ContextMenuActionItem(text: strings.t("Статистика чата", "Chat statistics"), icon: { theme in
+        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Statistics"), color: theme.actionSheet.primaryTextColor)
+    }, action: { _, f in
+        f(.default)
+        let peerId = message.id.peerId
+        let _ = (ilvChatStatistics(account: context.account, peerId: peerId)
+        |> deliverOnMainQueue).startStandalone(next: { text in
+            controllerInteraction.presentController(textAlertController(context: context, title: strings.t("Статистика чата", "Chat statistics"), text: text, actions: [
+                TextAlertAction(type: .genericAction, title: strings.t("Копировать", "Copy"), action: {
+                    UIPasteboard.general.string = text
+                }),
+                TextAlertAction(type: .defaultAction, title: context.sharedContext.currentPresentationData.with { $0 }.strings.Common_OK, action: {})
+            ]), nil)
+        })
+    })))
+
     let namespace = message.id.peerId.namespace
     if message.flags.contains(.Incoming), namespace == Namespaces.Peer.CloudGroup || namespace == Namespaces.Peer.CloudChannel, let author = message.author, author.id != message.id.peerId, author.id.namespace == Namespaces.Peer.CloudUser {
         items.append(.action(ContextMenuActionItem(text: strings.t("Скрывать сообщения автора", "Hide messages from this person"), icon: { theme in

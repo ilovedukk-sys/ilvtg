@@ -137,7 +137,7 @@ def ghost(t: Tree, name: str, relpath: str, method: str, feature: str, peer: str
 
 
 def privacy_layer(t: Tree):
-    for name in ["IlvStore", "IlvPrivacy", "IlvVoice", "IlvChatExport", "IlvAyuFeatures", "IlvTools"]:
+    for name in ["IlvStore", "IlvPrivacy", "IlvVoice", "IlvChatExport", "IlvAyuFeatures", "IlvTools", "IlvSpy"]:
         t.copy("core-" + name, ROOT / f"src/TelegramCore/{name}.swift", CORE + f"Ilv/{name}.swift")
 
     # Single choke point for telemetry and sponsored content: both request entry points of
@@ -377,6 +377,8 @@ def settings_screen(t: Tree):
            "submodules/SettingsUI/Sources/Ilv/IlvSettingsHeroItem.swift")
     t.copy("deleted-journal", ROOT / "src/SettingsUI/IlvJournalController.swift",
            "submodules/SettingsUI/Sources/Ilv/IlvJournalController.swift")
+    t.copy("extras-screens", ROOT / "src/SettingsUI/IlvExtrasControllers.swift",
+           "submodules/SettingsUI/Sources/Ilv/IlvExtrasControllers.swift")
 
     f = "submodules/SettingsUI/Sources/Privacy and Security/PrivacyAndSecurityController.swift"
     t.edit("pas-argument", f,
@@ -459,6 +461,9 @@ def profile(t: Tree):
            "    }\n"
            "    if let ilvRegItem = ilvRegistrationItem(data: data, presentationData: presentationData) {\n"
            "        items[.peerInfo]!.append(ilvRegItem)\n"
+           "    }\n"
+           "    if let ilvHistoryItem = ilvProfileHistoryItem(data: data) {\n"
+           "        items[.peerInfo]!.append(ilvHistoryItem)\n"
            "    }\n"
            "    var result: [(AnyHashable, [PeerInfoScreenItem])] = []\n"
            "    for section in InfoSection.allCases {\n")
@@ -975,7 +980,8 @@ def more_features(t: Tree):
            "                self?.mainWindow?.viewController?.view.endEditing(true)\n"
            "                (self?.mainWindow?.viewController as? TelegramRootController)?.popToRoot(animated: false)\n"
            "                appLockContext?.lock()\n"
-           "            }\n")
+           "            }\n"
+           "            IlvPrivacyShield.shared.install()\n")
 
     # Once per account and launch: cache cleanup and the watcher for chats from strangers.
     t.edit("account-started", "submodules/TelegramUI/Sources/AccountContext.swift",
@@ -1038,6 +1044,106 @@ def more_features(t: Tree):
            "        }) {\n"
            "            return\n"
            "        }\n")
+
+
+def spy_features(t: Tree):
+    """Hidden chats, the app switcher shield, activity tracking, profile history, voice
+    transcription on the device, tab order and titles, and reading in ghost mode."""
+    t.copy("shield-source", ROOT / "src/TelegramUI/IlvShield.swift",
+           "submodules/TelegramUI/Sources/Ilv/IlvShield.swift")
+
+    # Hidden chats are left out of every chat list (main list, archive, folders, pickers).
+    t.edit("hidden-chats", "submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift",
+           "        if let peerId = peerId, state.pendingRemovalItemIds.contains(ChatListNodeState.ItemId(peerId: peerId, threadId: threadId)) {\n"
+           "            continue loop\n"
+           "        }\n",
+           "        if let peerId = peerId, state.pendingRemovalItemIds.contains(ChatListNodeState.ItemId(peerId: peerId, threadId: threadId)) {\n"
+           "            continue loop\n"
+           "        }\n"
+           "        if let peerId = peerId, threadId == nil, IlvHiddenChats.isHidden(peerId) {\n"
+           "            continue loop\n"
+           "        }\n")
+
+    # Earlier names, usernames and avatars, noticed when Telegram updates a user.
+    t.edit("profile-history", CORE + "UpdatePeers.swift",
+           "        if let previous = previous as? TelegramUser, let updatedUser = updated as? TelegramUser {\n"
+           "            updated = TelegramUser.merge(lhs: previous, rhs: updatedUser)\n"
+           "        }\n",
+           "        if let previous = previous as? TelegramUser, let updatedUser = updated as? TelegramUser {\n"
+           "            updated = TelegramUser.merge(lhs: previous, rhs: updatedUser)\n"
+           "        }\n"
+           "        IlvProfileHistory.record(previous: previous, updated: updated)\n")
+
+    # Voice messages: Telegram's own on-device transcription (an experimental setting upstream)
+    # behind the "→A" button, without Premium.
+    f = "submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift"
+    t.edit("transcribe-button", f,
+           "                    if arguments.associatedData.isPremium || arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {\n"
+           "                        displayTranscribe = true\n",
+           "                    if arguments.associatedData.isPremium || arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost || IlvPrivacy.isEnabled(.localTranscription) {\n"
+           "                        displayTranscribe = true\n")
+    t.edit("transcribe-no-premium", f,
+           "        if transcriptionText == nil && !arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {\n",
+           "        if transcriptionText == nil && !arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost && !IlvPrivacy.isEnabled(.localTranscription) {\n")
+    t.edit("transcribe-local", f,
+           "                if context.sharedContext.immediateExperimentalUISettings.localTranscription {\n",
+           "                if context.sharedContext.immediateExperimentalUISettings.localTranscription || IlvPrivacy.isEnabled(.localTranscription) {\n")
+
+    # Tab order and titles.
+    f = "submodules/TelegramUI/Sources/TelegramRootController.swift"
+    t.edit("tabs-order-add", f,
+           "        let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0\n"
+           "        tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? (controllers.count - 1) : chatsIndex)\n",
+           "        controllers = self.ilvOrderedTabs(controllers)\n"
+           "        let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0\n"
+           "        let ilvSettingsIndex = controllers.firstIndex(where: { $0 === accountSettingsController }) ?? (controllers.count - 1)\n"
+           "        tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? ilvSettingsIndex : chatsIndex)\n")
+    t.edit("tabs-order-update", f,
+           "        // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.\n",
+           "        controllers = self.ilvOrderedTabs(controllers)\n"
+           "        // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.\n")
+    t.edit("tabs-custom-titles", "submodules/TelegramUI/Components/TabBarComponent/Sources/TabBarComponent.swift",
+           "                title = tabBarItem.title ?? \" \"\n",
+           "                title = { () -> String in\n"
+           "                    let original = tabBarItem.title ?? \" \"\n"
+           "                    return (UserDefaults.standard.dictionary(forKey: \"ilvtg.tabs.titles\") as? [String: String])?[original] ?? original\n"
+           "                }()\n")
+
+    # Reading in ghost mode: the read mark set on this device survives the server's read state.
+    t.edit("ghost-read-floor-record", CORE + "State/SynchronizePeerReadState.swift",
+           "private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {\n",
+           "private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {\n"
+           "    if case let .idBased(ilvMaxIncomingReadId, _, _, _, _) = readState, IlvGhost.isActive(.readReceipts, peerId: peerId) {\n"
+           "        IlvGhostRead.record(peerId, maxIncomingReadId: ilvMaxIncomingReadId)\n"
+           "    }\n")
+    t.edit("ghost-read-validate", CORE + "State/SynchronizePeerReadState.swift",
+           "                                if localReadMarkIsAheadOfServer(localMaxIncomingReadId: localMaxIncomingReadId, serverMaxIncomingReadId: updatedMaxIncomingReadId, serverCount: updatedCount, serverMarkedUnread: updatedMarkedUnread) {\n",
+           "                                if localReadMarkIsAheadOfServer(localMaxIncomingReadId: localMaxIncomingReadId, serverMaxIncomingReadId: updatedMaxIncomingReadId, serverCount: updatedCount, serverMarkedUnread: updatedMarkedUnread) && IlvGhostRead.floor(peerId) == nil {\n")
+    t.edit("ghost-read-floor-hook", "submodules/Postbox/Sources/Postbox.swift",
+           "    public func resetIncomingReadStates(_ states: [PeerId: [MessageId.Namespace: PeerReadState]]) {\n"
+           "        assert(!self.disposed)\n"
+           "        self.postbox?.resetIncomingReadStates(states)\n"
+           "    }\n",
+           "    public func resetIncomingReadStates(_ states: [PeerId: [MessageId.Namespace: PeerReadState]]) {\n"
+           "        assert(!self.disposed)\n"
+           "        self.postbox?.resetIncomingReadStates(states)\n"
+           "        // ilvtg: chats read on this device in ghost mode stay read.\n"
+           "        if let floor = postboxIncomingReadFloor {\n"
+           "            for (peerId, namespaces) in states {\n"
+           "                guard let maxId = floor(peerId) else {\n"
+           "                    continue\n"
+           "                }\n"
+           "                for (namespace, state) in namespaces {\n"
+           "                    if case let .idBased(maxIncomingReadId, _, _, _, _) = state, maxIncomingReadId < maxId {\n"
+           "                        self.postbox?.applyIncomingReadMaxId(MessageId(peerId: peerId, namespace: namespace, id: maxId))\n"
+           "                    }\n"
+           "                }\n"
+           "            }\n"
+           "        }\n"
+           "    }\n")
+    t.append("ghost-read-floor-var", "submodules/Postbox/Sources/Postbox.swift",
+             "\n/// ilvtg: the read mark kept on this device for a chat read in ghost mode (set by TelegramCore).\n"
+             "public var postboxIncomingReadFloor: ((PeerId) -> MessageId.Id?)?\n")
 
 
 def png_size(path: Path):
@@ -1346,6 +1452,7 @@ def main():
     stories_and_locks(t, app)
     chat_ui(t)
     more_features(t)
+    spy_features(t)
     custom_icon(t)
     sideload_compat(t)
     branding(t, app)
