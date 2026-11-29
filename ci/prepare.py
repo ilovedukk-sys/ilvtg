@@ -694,7 +694,7 @@ def ayu_features(t: Tree):
     """Ideas from AyuGram, implemented here without any third-party server."""
     core = "submodules/TelegramCore/Sources/"
 
-    # Sending without going online, and forwards from protected chats sent as new messages.
+    # Forwards from protected chats are sent as new messages.
     t.edit("ghost-sending", core + "PendingMessages/EnqueueMessage.swift",
            "public func enqueueMessages(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[MessageId?], NoError> {\n"
            "    let signal: Signal<[(Bool, EnqueueMessage)], NoError>\n"
@@ -714,7 +714,6 @@ def ayu_features(t: Tree):
            "    }\n"
            "    return signal\n"
            "    |> mapToSignal { messages in ilvPrepareProtectedForwards(account: account, messages: messages) }\n"
-           "    |> mapToSignal { messages in ilvPrepareGhostSending(account: account, peerId: peerId, messages: messages) }\n"
            "    |> mapToSignal { messages -> Signal<[MessageId?], NoError> in\n")
 
     # Edit history: the stored text before a server edit replaces it.
@@ -942,9 +941,9 @@ def more_features(t: Tree):
     before sending, auto-archive and translation on the device."""
     # Tracking parameters removed from outgoing links (after the copies of protected forwards).
     t.edit("clean-links-send", CORE + "PendingMessages/EnqueueMessage.swift",
-           "    |> mapToSignal { messages in ilvPrepareGhostSending(account: account, peerId: peerId, messages: messages) }\n",
-           "    |> map { messages in ilvPrepareOutgoingPrivacy(messages) }\n"
-           "    |> mapToSignal { messages in ilvPrepareGhostSending(account: account, peerId: peerId, messages: messages) }\n")
+           "    |> mapToSignal { messages in ilvPrepareProtectedForwards(account: account, messages: messages) }\n",
+           "    |> mapToSignal { messages in ilvPrepareProtectedForwards(account: account, messages: messages) }\n"
+           "    |> map { messages in ilvPrepareOutgoingPrivacy(messages) }\n")
     # ...and from every link opened outside the app or in the in-app browser.
     t.edit("clean-links-open", "submodules/TelegramUI/Sources/OpenUrl.swift",
            "    // A login part hides the host a link opens (see `externalUrlWithLoginPart`).",

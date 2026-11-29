@@ -920,14 +920,14 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.header(0, .ghost, strings.ghostHeader))
     entries.append(.ghostMaster(1, strings.ghostMaster, IlvPrivacyOption.ghostOptions.allSatisfy { state.value($0) }))
     var id: Int32 = 2
-    for option in IlvPrivacyOption.ghostOptions + [.ghostSending, .showChatGhostButton] {
+    for option in IlvPrivacyOption.ghostOptions + [.showChatGhostButton] {
         entries.append(.toggle(id, .ghost, option, strings.label(option), state.value(option)))
         id += 1
     }
     if state.overriddenChats > 0 {
         entries.append(.action(18, .ghost, .resetChats, strings.resetChats(state.overriddenChats)))
     }
-    entries.append(.footer(19, .ghost, strings.ghostFooter + "\n\n" + strings.ghostSendingFooter))
+    entries.append(.footer(19, .ghost, strings.ghostFooter))
 
     entries.append(.header(20, .messages, strings.messagesHeader))
     entries.append(.toggle(21, .messages, .keepDeletedMessages, strings.label(.keepDeletedMessages), state.value(.keepDeletedMessages)))
