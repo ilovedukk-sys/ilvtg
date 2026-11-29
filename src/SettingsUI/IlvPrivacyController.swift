@@ -558,12 +558,13 @@ private enum IlvPrivacyAction: Equatable {
     case lockChat
     case openJournal
     case addFilterWord
+    case openAppIcons
 
     var isDestructive: Bool {
         switch self {
         case .resetChats, .clearDeletedMarks, .clearDuress, .clearEditHistory:
             return true
-        case .exportChat, .disableLocation, .setDuress, .applyBatterySaving, .openEnergySettings, .lockChat, .openJournal, .addFilterWord:
+        case .exportChat, .disableLocation, .setDuress, .applyBatterySaving, .openEnergySettings, .lockChat, .openJournal, .addFilterWord, .openAppIcons:
             return false
         }
     }
@@ -962,6 +963,7 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.toggle(202, .appearance, .streamerMode, strings.label(.streamerMode), state.value(.streamerMode)))
     entries.append(.toggle(203, .appearance, .showPeerId, strings.label(.showPeerId), state.value(.showPeerId)))
     entries.append(.toggle(204, .appearance, .hidePremiumPromos, strings.label(.hidePremiumPromos), state.value(.hidePremiumPromos)))
+    entries.append(.action(205, .appearance, .openAppIcons, strings.t("Иконка приложения…", "App icon…")))
     entries.append(.footer(219, .appearance, strings.appearanceFooter + "\n\n" + strings.streamerFooter))
 
     entries.append(.header(220, .bubbleAlpha, strings.bubbleAlphaHeader))
@@ -1232,6 +1234,8 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
             pushControllerImpl?(energySavingSettingsScreen(context: context))
         case .openJournal:
             pushControllerImpl?(ilvDeletedJournalController(context: context))
+        case .openAppIcons:
+            pushControllerImpl?(themeSettingsController(context: context, focusOnItemTag: .icon))
         case .addFilterWord:
             ilvPresentFilterWordPrompt(context: context, completion: {
                 refresh()

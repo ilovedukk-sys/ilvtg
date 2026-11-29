@@ -1107,6 +1107,80 @@ def custom_icon(t: Tree):
     logo = "submodules/TelegramUI/Images.xcassets/IlvLogo.imageset/"
     t.copy_binary("logo-image", icon, logo + "logo.png")
     t.write("logo-json", logo + "Contents.json", LOGO_IMAGESET_JSON)
+    alternate_icons(t, icon)
+
+
+# File name suffix and pixel size of every image in an .alticon folder (as upstream's New1).
+ALTICON_SIZES = [
+    ("@2x", 120), ("@3x", 180), ("-76", 76), ("-76@2x", 152), ("-83.5@2x", 167),
+    ("_29x29", 29), ("_58x58", 58), ("_80x80", 80), ("_87x87", 87),
+    ("_notification", 20), ("_notification@2x", 40), ("_notification@3x", 60),
+]
+
+
+def resize_png(src: Path, dst: Path, size: int):
+    """Pillow if installed, else macOS sips; without either the image is copied unscaled (only
+    the Linux patch check runs without them, and it does not build the app)."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        from PIL import Image
+        with Image.open(src) as image:
+            image.convert("RGB").resize((size, size), Image.LANCZOS).save(dst)
+        return
+    except ImportError:
+        pass
+    if shutil.which("sips"):
+        subprocess.run(["sips", "-s", "format", "png", "-z", str(size), str(size), str(src), "--out", str(dst)],
+                       check=True, stdout=subprocess.DEVNULL)
+        return
+    shutil.copy2(src, dst)
+
+
+def icon_name(path: Path) -> str:
+    """branding/icons/02-cherry.png -> IlvCherry"""
+    stem = path.stem.lstrip("0123456789-_ ")
+    words = [w for w in "".join(c if c.isalnum() else " " for c in stem).split() if w]
+    if not words:
+        raise SystemExit(f"[ilvtg] {path.name}: name the file with letters, e.g. light.png")
+    return "Ilv" + "".join(w[:1].upper() + w[1:] for w in words)
+
+
+def alternate_icons(t: Tree, icon: Path):
+    """The app icon picker (Settings → Appearance → App Icon) offers the ilvtg logo and every
+    variant in branding/icons/ instead of Telegram's icons."""
+    variants = [("IlvDefault", icon)]
+    folder = ROOT / "branding" / "icons"
+    if folder.is_dir():
+        for path in sorted(folder.glob("*.png")):
+            size = png_size(path)
+            if size is None or size[0] != size[1] or size[0] < 512:
+                raise SystemExit(f"[ilvtg] branding/icons/{path.name} must be a square PNG of at least 512x512")
+            variants.append((icon_name(path), path))
+    names = [name for name, _ in variants]
+    if len(set(names)) != len(names):
+        raise SystemExit("[ilvtg] two files in branding/icons give the same icon name")
+
+    for name, path in variants:
+        for suffix, size in ALTICON_SIZES:
+            relpath = f"Telegram/Telegram-iOS/{name}.alticon/{name}{suffix}.png"
+            if (t.source / relpath).exists() or relpath in t.pending:
+                raise SystemExit(f"[ilvtg] {relpath} already exists")
+            if t.dry_run:
+                t.pending[relpath] = ""
+            else:
+                resize_png(path, t.source / relpath, size)
+        t.applied.append("alticon-" + name)
+
+    t.replace_region("alticon-folders", "Telegram/BUILD",
+                     "alternate_icon_folders = [\n", "composer_icon_folders = ",
+                     "alternate_icon_folders = [\n" + "".join(f'    "{n}",\n' for n in names) + "]\n\n")
+    entries = "".join(
+        f'                    PresentationAppIcon(name: "{n}", imageName: "{n}"{", isDefault: true" if n == "IlvDefault" else ""}),\n'
+        for n in names)
+    t.replace_region("alticon-list", "submodules/TelegramUI/Sources/AppDelegate.swift",
+                     "                var icons = [\n                    PresentationAppIcon(name: \"BlueIcon\"",
+                     "                return icons\n",
+                     "                let icons: [PresentationAppIcon] = [\n" + entries + "                ]\n")
 
 
 def sideload_compat(t: Tree):
