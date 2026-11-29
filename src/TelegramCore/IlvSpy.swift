@@ -385,7 +385,7 @@ public func ilvChatStatistics(account: Account, peerId: PeerId) -> Signal<String
             let authorId = message.author?.id ?? message.id.peerId
             byAuthor[authorId, default: 0] += 1
             if names[authorId] == nil, let author = message.author {
-                names[authorId] = EnginePeer(author).compactDisplayTitle
+                names[authorId] = author.debugDisplayTitle
             }
             if !message.media.isEmpty {
                 media += 1
