@@ -84,10 +84,12 @@ public enum IlvPrivacyOption: String, CaseIterable {
     case localTranscription
     /// An alert when a tracked person comes online.
     case notifyTrackedOnline
+    /// Streamer mode turns on by itself while the screen is recorded, broadcast or mirrored.
+    case streamerWhileRecording
 
     public var defaultValue: Bool {
         switch self {
-        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline:
+        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline, .streamerWhileRecording:
             return true
         case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers:
             return false

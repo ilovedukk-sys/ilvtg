@@ -19,8 +19,16 @@ enum IlvStreamer {
     private static var revealed = Set<String>()
     private static var revealedWhileActive = false
 
+    /// The screen is being recorded, broadcast or mirrored (AirPlay, cable).
+    private static var isScreenCaptured: Bool {
+        guard Thread.isMainThread else {
+            return false
+        }
+        return UIScreen.main.isCaptured
+    }
+
     static var isActive: Bool {
-        let active = IlvPrivacy.isEnabled(.streamerMode)
+        let active = IlvPrivacy.isEnabled(.streamerMode) || (IlvPrivacy.isEnabled(.streamerWhileRecording) && isScreenCaptured)
         if !active && revealedWhileActive {
             revealed.removeAll()
             revealedWhileActive = false

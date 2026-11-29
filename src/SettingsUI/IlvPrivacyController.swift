@@ -179,8 +179,8 @@ public struct IlvStrings {
     }
     var streamerFooter: String {
         return t(
-            "Режим стримера скрывает номера телефонов, юзернеймы и ID в профилях — нажмите на скрытое значение, чтобы показать его. Номер и юзернейм в шапке настроек скрыты, пока режим включён.",
-            "Streamer mode hides phone numbers, usernames and IDs in profiles — tap a hidden value to reveal it. The number and username at the top of Settings stay hidden while the mode is on."
+            "Режим стримера скрывает номера телефонов, юзернеймы и ID в профилях — нажмите на скрытое значение, чтобы показать его. Номер и юзернейм в шапке настроек скрыты, пока режим включён. «Стример при записи экрана» включает режим сам, пока идёт запись экрана, трансляция или повтор экрана (AirPlay, кабель); уже открытый профиль скроется после повторного открытия. Обычный скриншот так не скрыть: iOS сообщает о нём только после снимка.",
+            "Streamer mode hides phone numbers, usernames and IDs in profiles — tap a hidden value to reveal it. The number and username at the top of Settings stay hidden while the mode is on. "Streamer mode while recording" turns it on by itself during screen recording, broadcasting or mirroring (AirPlay, cable); a profile that is already open hides after reopening it. A plain screenshot can't be covered: iOS reports it only after it is taken."
         )
     }
     var tabsHeader: String { return t("ПАНЕЛЬ ВКЛАДОК", "TAB BAR") }
@@ -288,6 +288,8 @@ public struct IlvStrings {
             return t("Расшифровка голосовых на устройстве", "On-device voice transcription")
         case .notifyTrackedOnline:
             return t("Уведомлять, когда отслеживаемые в сети", "Alert when tracked people are online")
+        case .streamerWhileRecording:
+            return t("Стример при записи экрана", "Streamer mode while recording")
         }
     }
 
@@ -976,6 +978,7 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.header(200, .appearance, strings.appearanceHeader))
     entries.append(.toggle(201, .appearance, .cherryAccent, strings.label(.cherryAccent), state.value(.cherryAccent)))
     entries.append(.toggle(202, .appearance, .streamerMode, strings.label(.streamerMode), state.value(.streamerMode)))
+    entries.append(.toggle(207, .appearance, .streamerWhileRecording, strings.label(.streamerWhileRecording), state.value(.streamerWhileRecording)))
     entries.append(.toggle(203, .appearance, .showPeerId, strings.label(.showPeerId), state.value(.showPeerId)))
     entries.append(.toggle(204, .appearance, .hidePremiumPromos, strings.label(.hidePremiumPromos), state.value(.hidePremiumPromos)))
     entries.append(.action(205, .appearance, .openAppIcons, strings.t("Иконка приложения…", "App icon…")))
