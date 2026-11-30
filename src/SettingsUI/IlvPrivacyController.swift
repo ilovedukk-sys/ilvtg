@@ -102,28 +102,6 @@ public struct IlvStrings {
     var sourceCode: String { return t("Исходный код", "Source code") }
     var on: String { return t("Вкл.", "On") }
     var off: String { return t("Выкл.", "Off") }
-    func pageTitle(_ page: IlvPage) -> String {
-        switch page {
-        case .root:
-            return "ilvtg"
-        case .ghost:
-            return t("Режим призрака", "Ghost Mode")
-        case .messages:
-            return t("Шпион", "Spy")
-        case .media:
-            return t("Голос и кружки", "Voice & Video")
-        case .appearance:
-            return t("Оформление", "Customization")
-        case .security:
-            return t("Безопасность и призрак", "Security & Ghost")
-        case .tools:
-            return t("Другое", "Other")
-        case .battery:
-            return t("Батарея", "Battery")
-        case .chats:
-            return t("Чаты", "Chats")
-        }
-    }
     var batteryHeader: String { return t("ЭКОНОМИЯ БАТАРЕИ", "BATTERY SAVING") }
     var batteryApply: String { return t("Применить экономные настройки", "Apply battery-saving settings") }
     var batteryApplied: String { return t("Экономные настройки применены", "Battery-saving settings applied") }
@@ -184,7 +162,6 @@ public struct IlvStrings {
         )
     }
     var tabsHeader: String { return t("ПАНЕЛЬ ВКЛАДОК", "TAB BAR") }
-    var showContactsTab: String { return t("Вкладка «Контакты»", "Contacts tab") }
     var showCallsTab: String { return t("Вкладка «Звонки»", "Calls tab") }
     var showTabTitles: String { return t("Подписи вкладок", "Tab titles") }
     var locationHeader: String { return t("ЭМУЛЯЦИЯ ГЕОПОЗИЦИИ", "LOCATION EMULATION") }
@@ -417,6 +394,125 @@ public let ilvSettingsIcon: UIImage = {
     }
 }()
 
+private extension IlvStrings {
+    func title(_ category: IlvCategory) -> String {
+        switch category {
+        case .privacy:
+            return t("Приватность", "Privacy")
+        case .messages:
+            return t("Сообщения", "Messages")
+        case .security:
+            return t("Безопасность", "Security")
+        case .appearance:
+            return t("Оформление", "Customization")
+        case .other:
+            return t("Другое", "Other")
+        }
+    }
+
+    func title(_ subpage: IlvSubpage) -> String {
+        switch subpage {
+        case .ghost:
+            return t("Режим призрака", "Ghost Mode")
+        case .activity:
+            return t("Активность и следы", "Activity & Traces")
+        case .privacyTools:
+            return t("Приватность и мелочи", "Privacy Extras")
+        case .network:
+            return t("Реклама и сеть", "Ads & Network")
+        case .deleted:
+            return t("Удалённые и изменённые", "Deleted & Edited")
+        case .bypass:
+            return t("Обход ограничений", "Bypass Restrictions")
+        case .sending:
+            return t("Отправка и чаты", "Sending & Chats")
+        case .filters:
+            return t("Фильтры", "Filters")
+        case .stories:
+            return t("Истории", "Stories")
+        case .voice:
+            return t("Голосовые и кружки", "Voice & Video Messages")
+        case .passcode:
+            return t("Фейк-пароль", "Fake Passcode")
+        case .lockedChats:
+            return t("Заблокированные чаты", "Locked Chats")
+        case .calls:
+            return t("Звонки", "Calls")
+        case .interface:
+            return t("Интерфейс", "Interface")
+        case .bubbles:
+            return t("Прозрачность сообщений", "Message Transparency")
+        case .tabs:
+            return t("Панель вкладок", "Tab Bar")
+        case .location:
+            return t("Геопозиция", "Location")
+        case .battery:
+            return t("Батарея", "Battery")
+        case .export:
+            return t("Экспорт чата", "Chat Export")
+        case .developer:
+            return t("Для разработчиков", "For Developers")
+        }
+    }
+
+    /// The grey text after the title of a subpage row: what is inside.
+    func summary(_ subpage: IlvSubpage) -> String {
+        switch subpage {
+        case .ghost:
+            return t("Прочтения, онлайн, набор", "Read receipts, online, typing")
+        case .activity:
+            return t("Статус, регистрация, слежка", "Last seen, sign-up date, tracking")
+        case .privacyTools:
+            return t("Метаданные, ссылки, тревога", "Metadata, links, panic")
+        case .network:
+            return t("Спонсорские сообщения", "Sponsored messages")
+        case .deleted:
+            return t("Сохранение, история правок", "Keeping, edit history")
+        case .bypass:
+            return t("Копирование, скриншоты", "Copying, screenshots")
+        case .sending:
+            return t("Подтверждение, перевод, шаблоны", "Confirmation, translation, templates")
+        case .filters:
+            return t("Скрывать по словам и людям", "Hide by words and people")
+        case .stories:
+            return t("Скрыть, скачивать", "Hide, download")
+        case .voice:
+            return t("Смена голоса, размытие лиц", "Voice changer, face blur")
+        case .passcode:
+            return t("Пароль, который стирает всё", "A passcode that erases everything")
+        case .lockedChats:
+            return t("Face ID на отдельные чаты", "Face ID for single chats")
+        case .calls:
+            return t("Подтверждение звонка", "Call confirmation")
+        case .interface:
+            return t("Старый дизайн, стример, ID", "Classic design, streamer, IDs")
+        case .bubbles:
+            return t("Непрозрачность пузырей", "Bubble opacity")
+        case .tabs:
+            return t("Порядок, подписи, звонки", "Order, titles, calls")
+        case .location:
+            return t("Эмуляция геопозиции", "Location emulation")
+        case .battery:
+            return t("Экономные настройки", "Battery-saving settings")
+        case .export:
+            return t("В текстовый файл", "To a text file")
+        case .developer:
+            return t("ОЗУ, ЦП, FPS", "RAM, CPU, FPS")
+        }
+    }
+
+    func title(_ page: IlvPage) -> String {
+        switch page {
+        case .root:
+            return ""
+        case let .category(category):
+            return self.title(category)
+        case let .subpage(subpage):
+            return self.title(subpage)
+        }
+    }
+}
+
 private final class IlvPrivacyControllerArguments {
     let toggle: (IlvPrivacyOption, Bool) -> Void
     let setGhostMode: (Bool) -> Void
@@ -447,41 +543,177 @@ private final class IlvPrivacyControllerArguments {
     }
 }
 
-/// The pages of the ilvtg settings: the main page lists the others.
-public enum IlvPage: Equatable {
-    case root
-    case ghost
+/// The categories on the main page. Each opens a page with a chat preview of what it does and
+/// a list of its subpages.
+private enum IlvCategory: Int, CaseIterable {
+    case privacy
     case messages
-    case media
-    case appearance
     case security
-    case tools
+    case appearance
+    case other
+}
+
+/// A row on a category page: opens the switches of one or more sections.
+private enum IlvSubpage: Int, CaseIterable {
+    case ghost
+    case activity
+    case privacyTools
+    case network
+    case deleted
+    case bypass
+    case sending
+    case filters
+    case stories
+    case voice
+    case passcode
+    case lockedChats
+    case calls
+    case interface
+    case bubbles
+    case tabs
+    case location
     case battery
-    case chats
+    case export
+    case developer
 
-    static let categories: [IlvPage] = [.security, .messages, .chats, .appearance, .tools]
-
-    /// SF Symbol of the category row (the ghost page draws its own glyph).
-    var symbol: String {
+    var category: IlvCategory {
         switch self {
-        case .root, .ghost:
-            return "eye.slash"
-        case .messages:
-            return "eye.trianglebadge.exclamationmark"
-        case .media:
-            return "waveform"
-        case .appearance:
-            return "paintpalette"
-        case .security:
-            return "lock.shield"
-        case .tools:
-            return "ellipsis.circle"
-        case .battery:
-            return "battery.75percent"
-        case .chats:
-            return "bubble.left.and.bubble.right"
+        case .ghost, .activity, .privacyTools, .network:
+            return .privacy
+        case .deleted, .bypass, .sending, .filters, .stories, .voice:
+            return .messages
+        case .passcode, .lockedChats, .calls:
+            return .security
+        case .interface, .bubbles, .tabs:
+            return .appearance
+        case .location, .battery, .export, .developer:
+            return .other
         }
     }
+
+    var sections: [IlvPrivacySection] {
+        switch self {
+        case .ghost:
+            return [.ghost]
+        case .activity:
+            return [.spyExtras]
+        case .privacyTools:
+            return [.privacyTools]
+        case .network:
+            return [.network]
+        case .deleted:
+            return [.messages, .deletedAlpha]
+        case .bypass:
+            return [.content]
+        case .sending:
+            return [.chatTools]
+        case .filters:
+            return [.filterWords, .filterUsers]
+        case .stories:
+            return [.stories]
+        case .voice:
+            return [.voice, .media]
+        case .passcode:
+            return [.duress]
+        case .lockedChats:
+            return [.lockedChats]
+        case .calls:
+            return [.calls]
+        case .interface:
+            return [.appearance]
+        case .bubbles:
+            return [.bubbleAlpha]
+        case .tabs:
+            return [.tabs]
+        case .location:
+            return [.location]
+        case .battery:
+            return [.battery]
+        case .export:
+            return [.tools]
+        case .developer:
+            return [.developer]
+        }
+    }
+
+    var icon: IlvIcon {
+        switch self {
+        case .ghost:
+            return IlvIcon(symbol: nil, color: 0x8D5CF6)
+        case .activity:
+            return IlvIcon(symbol: "figure.walk", color: 0x34C759)
+        case .privacyTools:
+            return IlvIcon(symbol: "hand.raised.fill", color: 0x30B158)
+        case .network:
+            return IlvIcon(symbol: "antenna.radiowaves.left.and.right", color: 0x007AFF)
+        case .deleted:
+            return IlvIcon(symbol: "trash.fill", color: 0xFF9500)
+        case .bypass:
+            return IlvIcon(symbol: "doc.on.doc.fill", color: 0x5856D6)
+        case .sending:
+            return IlvIcon(symbol: "paperplane.fill", color: 0x007AFF)
+        case .filters:
+            return IlvIcon(symbol: "line.3.horizontal.decrease", color: 0xFF3B30)
+        case .stories:
+            return IlvIcon(symbol: "play.circle.fill", color: 0xFF2D55)
+        case .voice:
+            return IlvIcon(symbol: "waveform", color: 0x30B0C7)
+        case .passcode:
+            return IlvIcon(symbol: "key.fill", color: 0xFF3B30)
+        case .lockedChats:
+            return IlvIcon(symbol: "lock.fill", color: 0x007AFF)
+        case .calls:
+            return IlvIcon(symbol: "phone.fill", color: 0x34C759)
+        case .interface:
+            return IlvIcon(symbol: "square.grid.2x2.fill", color: 0xAF52DE)
+        case .bubbles:
+            return IlvIcon(symbol: "bubble.left.fill", color: 0x007AFF)
+        case .tabs:
+            return IlvIcon(symbol: "rectangle.split.3x1.fill", color: 0xFF9500)
+        case .location:
+            return IlvIcon(symbol: "location.fill", color: 0x007AFF)
+        case .battery:
+            return IlvIcon(symbol: "bolt.fill", color: 0x34C759)
+        case .export:
+            return IlvIcon(symbol: "square.and.arrow.up.fill", color: 0x5856D6)
+        case .developer:
+            return IlvIcon(symbol: "hammer.fill", color: 0x8E8E93)
+        }
+    }
+}
+
+extension IlvCategory {
+    var icon: IlvIcon {
+        switch self {
+        case .privacy:
+            return IlvIcon(symbol: nil, color: 0x8D5CF6)
+        case .messages:
+            return IlvIcon(symbol: "bubble.left.and.bubble.right.fill", color: 0x007AFF)
+        case .security:
+            return IlvIcon(symbol: "lock.shield.fill", color: 0x34C759)
+        case .appearance:
+            return IlvIcon(symbol: "paintbrush.fill", color: 0xFF2D55)
+        case .other:
+            return IlvIcon(symbol: "ellipsis", color: 0x8E8E93)
+        }
+    }
+
+    var subpages: [IlvSubpage] {
+        return IlvSubpage.allCases.filter { $0.category == self }
+    }
+}
+
+/// The pages of the ilvtg settings: the main page, a category, or the switches of a subpage.
+private enum IlvPage: Equatable {
+    case root
+    case category(IlvCategory)
+    case subpage(IlvSubpage)
+}
+
+/// The colored square of a settings row: a white SF Symbol, or the ghost when `symbol` is nil.
+private struct IlvIcon: Equatable {
+    let symbol: String?
+    let color: UInt32
 }
 
 private let ilvSourceCodeURL = "https://github.com/ilovedukk-sys/ilvtg"
@@ -503,20 +735,21 @@ private func ilvBatterySavingSettings(_ current: MediaAutoDownloadSettings) -> M
     return settings
 }
 
-/// Outline icon of a category row, drawn in the list's text color like the system settings.
-private func ilvCategoryIcon(_ page: IlvPage, color: UIColor) -> UIImage {
+private func ilvTileImage(_ icon: IlvIcon) -> UIImage {
     let size = CGSize(width: 30.0, height: 30.0)
     return UIGraphicsImageRenderer(size: size).image { _ in
-        if page == .ghost {
-            let ghost = ilvGhostImage(color: color, size: 26.0, crossed: false)
-            ghost.draw(in: CGRect(x: 2.0, y: 2.0, width: 26.0, height: 26.0))
+        UIColor(rgb: icon.color).setFill()
+        UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 8.0).fill()
+        guard let symbol = icon.symbol else {
+            let ghost = ilvGhostImage(color: .white, size: 22.0, crossed: false)
+            ghost.draw(in: CGRect(x: 4.0, y: 4.0, width: 22.0, height: 22.0))
             return
         }
-        let configuration = UIImage.SymbolConfiguration(pointSize: 20.0, weight: .regular)
-        guard let glyph = UIImage(systemName: page.symbol, withConfiguration: configuration)?.withTintColor(color, renderingMode: .alwaysOriginal) else {
+        let configuration = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)
+        guard let glyph = UIImage(systemName: symbol, withConfiguration: configuration)?.withTintColor(.white, renderingMode: .alwaysOriginal) else {
             return
         }
-        let scale = min(1.0, min(26.0 / max(1.0, glyph.size.width), 26.0 / max(1.0, glyph.size.height)))
+        let scale = min(1.0, min(20.0 / max(1.0, glyph.size.width), 20.0 / max(1.0, glyph.size.height)))
         let glyphSize = CGSize(width: glyph.size.width * scale, height: glyph.size.height * scale)
         glyph.draw(in: CGRect(x: (size.width - glyphSize.width) / 2.0, y: (size.height - glyphSize.height) / 2.0, width: glyphSize.width, height: glyphSize.height))
     }
@@ -564,6 +797,7 @@ private enum IlvPrivacySection: Int32 {
     case preview
     case accent
     case developer
+    case subpages
 }
 
 private enum IlvPrivacyAction: Equatable {
@@ -598,7 +832,6 @@ private enum IlvPrivacyAction: Equatable {
 
 /// Switches that are not IlvPrivacyOption values.
 private enum IlvFlag: Equatable {
-    case showContactsTab
     case showCallsTab
     case showTabTitles
 }
@@ -624,11 +857,11 @@ private enum IlvRemovable: Equatable {
 
 private enum IlvPrivacyEntry: ItemListNodeEntry {
     case hero(Int32, String, String)
-    case category(Int32, IlvPage, String, String)
+    case row(Int32, IlvPrivacySection, IlvPage, IlvIcon, String, String)
     case link(Int32, String, String, String)
     case lockedChat(Int32, Int64, String)
     case removable(Int32, IlvPrivacySection, IlvRemovable, String)
-    case preview(Int32, Double, String)
+    case preview(Int32, IlvCategory, Double, String)
     case slider(Int32, IlvPrivacySection, IlvSlider, String, Double)
     case colors(Int32, String)
     case header(Int32, IlvPrivacySection, String)
@@ -644,8 +877,8 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
         switch self {
         case .hero:
             return IlvPrivacySection.hero.rawValue
-        case .category:
-            return IlvPrivacySection.categories.rawValue
+        case let .row(_, section, _, _, _, _):
+            return section.rawValue
         case .link:
             return IlvPrivacySection.links.rawValue
         case .lockedChat:
@@ -681,7 +914,7 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
         switch self {
         case let .hero(id, _, _):
             return id
-        case let .category(id, _, _, _):
+        case let .row(id, _, _, _, _, _):
             return id
         case let .link(id, _, _, _):
             return id
@@ -689,7 +922,7 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
             return id
         case let .removable(id, _, _, _):
             return id
-        case let .preview(id, _, _):
+        case let .preview(id, _, _, _):
             return id
         case let .slider(id, _, _, _, _):
             return id
@@ -722,8 +955,8 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
             } else {
                 return false
             }
-        case let .category(lhsId, lhsPage, lhsTitle, lhsLabel):
-            if case let .category(rhsId, rhsPage, rhsTitle, rhsLabel) = rhs, lhsId == rhsId, lhsPage == rhsPage, lhsTitle == rhsTitle, lhsLabel == rhsLabel {
+        case let .row(lhsId, lhsSection, lhsPage, lhsIcon, lhsTitle, lhsLabel):
+            if case let .row(rhsId, rhsSection, rhsPage, rhsIcon, rhsTitle, rhsLabel) = rhs, lhsId == rhsId, lhsSection == rhsSection, lhsPage == rhsPage, lhsIcon == rhsIcon, lhsTitle == rhsTitle, lhsLabel == rhsLabel {
                 return true
             } else {
                 return false
@@ -734,8 +967,8 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
             } else {
                 return false
             }
-        case let .preview(lhsId, lhsAlpha, lhsAccent):
-            if case let .preview(rhsId, rhsAlpha, rhsAccent) = rhs, lhsId == rhsId, lhsAlpha == rhsAlpha, lhsAccent == rhsAccent {
+        case let .preview(lhsId, lhsCategory, lhsAlpha, lhsAccent):
+            if case let .preview(rhsId, rhsCategory, rhsAlpha, rhsAccent) = rhs, lhsId == rhsId, lhsCategory == rhsCategory, lhsAlpha == rhsAlpha, lhsAccent == rhsAccent {
                 return true
             } else {
                 return false
@@ -824,8 +1057,8 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
         switch self {
         case let .hero(_, title, subtitle):
             return IlvSettingsHeroItem(presentationData: presentationData, title: title, subtitle: subtitle, sectionId: self.section)
-        case let .category(_, page, title, label):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: ilvCategoryIcon(page, color: presentationData.theme.list.itemPrimaryTextColor), title: title, label: label, sectionId: self.section, style: .blocks, action: {
+        case let .row(_, _, page, icon, title, label):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: ilvTileImage(icon), title: title, label: label, sectionId: self.section, style: .blocks, action: {
                 arguments.openPage(page)
             })
         case let .link(_, title, value, url):
@@ -836,13 +1069,9 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: IlvStrings().unlockLabel, labelStyle: .coloredText(presentationData.theme.list.itemDestructiveColor), sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 arguments.unlockChat(peerId)
             })
-        case .preview:
+        case let .preview(_, category, _, _):
             let fullPresentationData = arguments.context.sharedContext.currentPresentationData.with { $0 }
-            let strings = IlvStrings()
-            let messages = [
-                ChatPreviewMessageItem(outgoing: false, reply: (fullPresentationData.strings.Appearance_PreviewReplyAuthor, fullPresentationData.strings.Appearance_PreviewReplyText), text: strings.t("Сообщения в ilvtg выглядят так", "This is how messages look in ilvtg"), nameColor: .preset(.blue), backgroundEmojiId: nil),
-                ChatPreviewMessageItem(outgoing: true, reply: nil, text: strings.t("Прозрачность и цвет видны сразу 🍒", "Transparency and color show right away 🍒"), nameColor: .preset(.blue), backgroundEmojiId: nil)
-            ]
+            let messages = ilvPreviewMessages(category, strings: IlvStrings(), presentationStrings: fullPresentationData.strings)
             return ThemeSettingsChatPreviewItem(context: arguments.context, systemStyle: .glass, theme: fullPresentationData.theme, componentTheme: fullPresentationData.theme, strings: fullPresentationData.strings, sectionId: self.section, fontSize: fullPresentationData.chatFontSize, chatBubbleCorners: fullPresentationData.chatBubbleCorners, wallpaper: fullPresentationData.chatWallpaper, dateTimeFormat: fullPresentationData.dateTimeFormat, nameDisplayOrder: fullPresentationData.nameDisplayOrder, messageItems: messages)
         case let .slider(_, _, slider, title, value):
             return IlvSliderItem(presentationData: presentationData, title: title, value: value, minValue: 0.2, maxValue: 1.0, valueText: { value in
@@ -897,7 +1126,6 @@ private struct IlvPrivacyState: Equatable {
     var editHistoryCount: Int
     var bubbleAlpha: Double
     var deletedAlpha: Double
-    var hideContactsTab: Bool
     var hideTabTitles: Bool
     var emulatedLatitude: Double?
     var emulatedLongitude: Double?
@@ -915,7 +1143,7 @@ private struct IlvPrivacyState: Equatable {
             values[option] = IlvPrivacy.isEnabled(option)
         }
         let coordinate = IlvLocationEmulation.coordinate
-        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount, deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideContactsTab: IlvTabs.hideContacts, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order, accentId: IlvAppearance.accentId)
+        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount, deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order, accentId: IlvAppearance.accentId)
     }
 
     func value(_ option: IlvPrivacyOption) -> Bool {
@@ -923,34 +1151,35 @@ private struct IlvPrivacyState: Equatable {
     }
 }
 
-private func ilvPage(of section: IlvPrivacySection) -> IlvPage {
-    switch section {
-    case .hero, .categories, .links:
-        return .root
-    case .ghost:
-        return .security
-    case .preview, .accent:
-        return .appearance
-    case .messages, .content:
-        return .messages
-    case .voice, .media:
-        return .chats
-    case .appearance, .bubbleAlpha, .tabs:
-        return .appearance
-    case .duress, .network, .calls, .lockedChats:
-        return .security
-    case .stories, .deletedAlpha:
-        return .messages
-    case .battery:
-        return .tools
-    case .location, .tools, .developer:
-        return .tools
-    case .privacyTools:
-        return .security
-    case .spyExtras:
-        return .messages
-    case .filterWords, .filterUsers, .chatTools:
-        return .chats
+/// Sample messages at the top of a category page that show what the category does.
+private func ilvPreviewMessages(_ category: IlvCategory, strings: IlvStrings, presentationStrings: PresentationStrings) -> [ChatPreviewMessageItem] {
+    switch category {
+    case .privacy:
+        return [
+            ChatPreviewMessageItem(outgoing: false, reply: nil, text: strings.t("Ты тут? Не вижу, что ты онлайн 👀", "Are you there? I can't see you online 👀"), nameColor: .preset(.blue), backgroundEmojiId: nil),
+            ChatPreviewMessageItem(outgoing: true, reply: nil, text: strings.t("Читаю, но меня не видно 👻", "Reading, but you can't see me 👻"), nameColor: .preset(.blue), backgroundEmojiId: nil)
+        ]
+    case .messages:
+        var deleted = ChatPreviewMessageItem(outgoing: false, reply: nil, text: strings.t("Это сообщение удалили, а оно осталось", "This message was deleted, but it stayed"), nameColor: .preset(.blue), backgroundEmojiId: nil)
+        deleted.ilvDeleted = true
+        var edited = ChatPreviewMessageItem(outgoing: true, reply: nil, text: strings.t("А это я исправил — история правок сохранена", "And this one I edited — the edit history is kept"), nameColor: .preset(.blue), backgroundEmojiId: nil)
+        edited.ilvEdited = true
+        return [deleted, edited]
+    case .security:
+        return [
+            ChatPreviewMessageItem(outgoing: false, reply: nil, text: strings.t("Дай телефон, посмотрю переписку", "Give me your phone, I'll read your chats"), nameColor: .preset(.blue), backgroundEmojiId: nil),
+            ChatPreviewMessageItem(outgoing: true, reply: nil, text: strings.t("Держи 🔒 Без Face ID ничего не откроется", "Here 🔒 Nothing opens without Face ID"), nameColor: .preset(.blue), backgroundEmojiId: nil)
+        ]
+    case .appearance:
+        return [
+            ChatPreviewMessageItem(outgoing: false, reply: (presentationStrings.Appearance_PreviewReplyAuthor, presentationStrings.Appearance_PreviewReplyText), text: strings.t("Сообщения в ilvtg выглядят так", "This is how messages look in ilvtg"), nameColor: .preset(.blue), backgroundEmojiId: nil),
+            ChatPreviewMessageItem(outgoing: true, reply: nil, text: strings.t("Прозрачность и цвет видны сразу 🍒", "Transparency and color show right away 🍒"), nameColor: .preset(.blue), backgroundEmojiId: nil)
+        ]
+    case .other:
+        return [
+            ChatPreviewMessageItem(outgoing: false, reply: nil, text: strings.t("Ты где сейчас?", "Where are you now?"), nameColor: .preset(.blue), backgroundEmojiId: nil),
+            ChatPreviewMessageItem(outgoing: true, reply: nil, text: strings.t("В Париже 📍 (на самом деле нет)", "In Paris 📍 (not really)"), nameColor: .preset(.blue), backgroundEmojiId: nil)
+        ]
     }
 }
 
@@ -961,12 +1190,12 @@ private func ilvRootEntries(state: IlvPrivacyState) -> [IlvPrivacyEntry] {
     entries.append(.hero(0, "ilvtg", version))
     entries.append(.header(1, .categories, strings.categoriesHeader))
     var id: Int32 = 2
-    for page in IlvPage.categories {
+    for category in IlvCategory.allCases {
         var label = ""
-        if page == .security {
+        if category == .privacy {
             label = strings.t("Призрак: ", "Ghost: ") + (IlvPrivacyOption.ghostOptions.contains(where: { state.value($0) }) ? strings.on : strings.off)
         }
-        entries.append(.category(id, page, strings.pageTitle(page), label))
+        entries.append(.row(id, .categories, .category(category), category.icon, strings.title(category), label))
         id += 1
     }
     entries.append(.header(20, .links, strings.linksHeader))
@@ -974,15 +1203,38 @@ private func ilvRootEntries(state: IlvPrivacyState) -> [IlvPrivacyEntry] {
     return entries
 }
 
-private func ilvPrivacyEntries(state: IlvPrivacyState, showCallsTab: Bool, lockedChats: [(Int64, String)], hiddenUsers: [(Int64, String)], page: IlvPage) -> [IlvPrivacyEntry] {
-    if page == .root {
-        return ilvRootEntries(state: state)
+private func ilvCategoryEntries(state: IlvPrivacyState, category: IlvCategory) -> [IlvPrivacyEntry] {
+    let strings = IlvStrings()
+    var entries: [IlvPrivacyEntry] = []
+    entries.append(.preview(1, category, state.bubbleAlpha, state.accentId))
+    if category == .appearance {
+        entries.append(.header(2, .accent, strings.t("АКЦЕНТНЫЙ ЦВЕТ", "ACCENT COLOR")))
+        entries.append(.colors(3, state.accentId))
+        entries.append(.footer(4, .accent, strings.t("Цвет кнопок, ссылок и ваших сообщений во встроенных темах. Если в Telegram выбран свой цвет темы, он остаётся. Если цвет не сменился сразу, перезапустите приложение.", "The color of buttons, links and your messages in the built-in themes. A color you picked in Telegram's own theme settings stays. If it doesn't change right away, restart the app.")))
     }
-    return ilvAllSettingsEntries(state: state, showCallsTab: showCallsTab, lockedChats: lockedChats, hiddenUsers: hiddenUsers).filter { entry in
-        guard let section = IlvPrivacySection(rawValue: entry.section) else {
-            return false
+    var id: Int32 = 10
+    for subpage in category.subpages {
+        var label = strings.summary(subpage)
+        if subpage == .ghost {
+            label = (IlvPrivacyOption.ghostOptions.contains(where: { state.value($0) }) ? strings.on : strings.off) + " · " + label
         }
-        return ilvPage(of: section) == page
+        entries.append(.row(id, .subpages, .subpage(subpage), subpage.icon, strings.title(subpage), label))
+        id += 1
+    }
+    return entries
+}
+
+private func ilvPrivacyEntries(state: IlvPrivacyState, showCallsTab: Bool, lockedChats: [(Int64, String)], hiddenUsers: [(Int64, String)], page: IlvPage) -> [IlvPrivacyEntry] {
+    switch page {
+    case .root:
+        return ilvRootEntries(state: state)
+    case let .category(category):
+        return ilvCategoryEntries(state: state, category: category)
+    case let .subpage(subpage):
+        let sections = subpage.sections.map { $0.rawValue }
+        return ilvAllSettingsEntries(state: state, showCallsTab: showCallsTab, lockedChats: lockedChats, hiddenUsers: hiddenUsers).filter { entry in
+            return sections.contains(entry.section)
+        }
     }
 }
 
@@ -1044,11 +1296,6 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.toggle(1041, .media, .blurFacesInVideoMessages, strings.label(.blurFacesInVideoMessages), state.value(.blurFacesInVideoMessages)))
     entries.append(.footer(1079, .media, strings.mediaFooter))
 
-    entries.append(.preview(40, state.bubbleAlpha, state.accentId))
-    entries.append(.header(50, .accent, strings.t("АКЦЕНТНЫЙ ЦВЕТ", "ACCENT COLOR")))
-    entries.append(.colors(51, state.accentId))
-    entries.append(.footer(59, .accent, strings.t("Цвет кнопок, ссылок и ваших сообщений во встроенных темах. Если в Telegram выбран свой цвет темы, он остаётся. Если цвет не сменился сразу, перезапустите приложение.", "The color of buttons, links and your messages in the built-in themes. A color you picked in Telegram's own theme settings stays. If it doesn't change right away, restart the app.")))
-
     entries.append(.header(200, .appearance, strings.appearanceHeader))
     entries.append(.toggle(201, .appearance, .classicDesign, strings.label(.classicDesign), state.value(.classicDesign)))
     entries.append(.toggle(202, .appearance, .streamerMode, strings.label(.streamerMode), state.value(.streamerMode)))
@@ -1063,7 +1310,6 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.slider(221, .bubbleAlpha, .bubbleAlpha, strings.t("Непрозрачность", "Opacity"), state.bubbleAlpha))
 
     entries.append(.header(240, .tabs, strings.tabsHeader))
-    entries.append(.flag(241, .tabs, .showContactsTab, strings.showContactsTab, !state.hideContactsTab))
     entries.append(.flag(242, .tabs, .showCallsTab, strings.showCallsTab, showCallsTab))
     entries.append(.flag(243, .tabs, .showTabTitles, strings.showTabTitles, !state.hideTabTitles))
     entries.append(.choice(244, .tabs, .tabOrder("standard"), strings.t("Порядок: стандартный", "Order: standard"), state.tabOrder == "standard"))
@@ -1232,7 +1478,7 @@ private func ilvPresentDuressPrompt(context: AccountContext, completion: @escapi
 private func ilvPresentTabRename(context: AccountContext) {
     let strings = IlvStrings()
     let presentationStrings = context.sharedContext.currentPresentationData.with { $0 }.strings
-    let tabs = [presentationStrings.DialogList_Title, presentationStrings.Contacts_Title, presentationStrings.Calls_TabTitle, presentationStrings.Settings_Title]
+    let tabs = [presentationStrings.DialogList_Title, presentationStrings.Calls_TabTitle, presentationStrings.Settings_Title]
     let sheet = UIAlertController(title: strings.t("Какую вкладку переименовать?", "Which tab?"), message: nil, preferredStyle: .actionSheet)
     for original in tabs {
         let current = IlvTabs.titles[original] ?? original
@@ -1299,8 +1545,6 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
         refresh()
     }, setFlag: { flag, value in
         switch flag {
-        case .showContactsTab:
-            IlvTabs.hideContacts = !value
         case .showTabTitles:
             IlvTabs.hideTitles = !value
         case .showCallsTab:
@@ -1468,7 +1712,7 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
     let signal = combineLatest(context.sharedContext.presentationData, statePromise.get(), showCallsTab, lockedChats, hiddenUsers)
     |> deliverOnMainQueue
     |> map { presentationData, state, showCallsTab, lockedChats, hiddenUsers -> (ItemListControllerState, (ItemListNodeState, Any)) in
-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(page == .root ? "" : strings.pageTitle(page)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.title(page)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: ilvPrivacyEntries(state: state, showCallsTab: showCallsTab, lockedChats: lockedChats, hiddenUsers: hiddenUsers, page: page), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }

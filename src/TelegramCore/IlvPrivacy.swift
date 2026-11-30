@@ -318,7 +318,13 @@ public enum IlvDeletedMessages {
         }
     }
 
+    /// The chat of the sample messages in the ilvtg settings preview: always shown as deleted.
+    public static let previewPeerId = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(0x7FFFFFF0))
+
     public static func contains(_ id: MessageId) -> Bool {
+        if id.peerId == previewPeerId {
+            return true
+        }
         store.lock.lock()
         defer { store.lock.unlock() }
         loadIfNeeded()

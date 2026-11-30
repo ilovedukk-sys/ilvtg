@@ -5,7 +5,6 @@ import Foundation
 import Display
 import TabBarUI
 import TelegramCore
-import ContactListUI
 import CallListUI
 import AccountContext
 import NewsScreen
@@ -24,9 +23,7 @@ extension TelegramRootController {
     /// Edits "tabs-order*": the tabs in the order chosen in Settings → ilvtg → Appearance.
     func ilvOrderedTabs(_ controllers: [ViewController]) -> [ViewController] {
         func kind(_ controller: ViewController) -> Int {
-            if controller is ContactsController {
-                return 0
-            } else if controller is CallListController {
+            if controller is CallListController {
                 return 1
             } else if controller is PeerInfoScreen {
                 return 4
@@ -39,9 +36,9 @@ extension TelegramRootController {
         let rank: [Int]
         switch IlvTabs.order {
         case "chatsFirst":
-            rank = [1, 2, 0, 3, 4]
+            rank = [0, 1, 0, 2, 3]
         case "chatsLast":
-            rank = [0, 1, 4, 2, 3]
+            rank = [0, 0, 3, 1, 2]
         default:
             return controllers
         }

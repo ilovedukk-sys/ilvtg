@@ -6,6 +6,7 @@ import UIKit
 import Display
 import SwiftSignalKit
 import ItemListUI
+import TelegramCore
 
 /// The rounded card behind a custom row, as in the grouped lists.
 private func ilvCardFrame(params: ListViewItemLayoutParams, height: CGFloat) -> CGRect {
@@ -236,4 +237,16 @@ private final class IlvColorRowItemNode: ListViewItemNode {
         }
         return ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: height + 10.0), insets: UIEdgeInsets())
     }
+}
+
+// MARK: - Chat preview
+
+/// Attributes of a sample message in the settings preview (edit "preview-edited"): an edited one
+/// shows "edited" next to its time.
+func ilvPreviewAttributes(_ base: [EngineMessage.Attribute], edited: Bool) -> [EngineMessage.Attribute] {
+    var result = base
+    if edited {
+        result.append(EditedMessageAttribute(date: 66000, isHidden: false))
+    }
+    return result
 }

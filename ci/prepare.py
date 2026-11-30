@@ -26,20 +26,46 @@ def write_exact(path: Path, text: str):
         handle.write(text)
 
 
+class _Skip(Exception):
+    pass
+
+
+def _reported(method):
+    """With --report a failed change is recorded and skipped, so the rest still gets checked."""
+    def wrapper(self, *args, **kwargs):
+        try:
+            return method(self, *args, **kwargs)
+        except _Skip:
+            return None
+    return wrapper
+
+
 class Tree:
     """Applies edits to the checkout. With dry_run, edits are kept in memory and nothing is
     written, so the whole patch set can be checked against an unpacked source archive."""
 
-    def __init__(self, source: Path, dry_run: bool = False):
+    def __init__(self, source: Path, dry_run: bool = False, report: bool = False):
         self.source = source
-        self.dry_run = dry_run
+        self.dry_run = dry_run or report
+        self.report = report
+        self.errors = []
         self.pending = {}
         self.applied = []
+
+    def fail(self, message: str):
+        """Stops on the first mismatch, or with --report lists every mismatch at the end."""
+        if self.report:
+            self.errors.append(message)
+            raise _Skip()
+        raise SystemExit(message)
 
     def _read(self, relpath: str) -> str:
         if relpath in self.pending:
             return self.pending[relpath]
-        return read_exact(self.source / relpath)
+        path = self.source / relpath
+        if not path.is_file():
+            self.fail(f"[ilvtg] {relpath} is missing")
+        return read_exact(path)
 
     def _write(self, relpath: str, text: str):
         if self.dry_run:
@@ -47,20 +73,22 @@ class Tree:
         else:
             write_exact(self.source / relpath, text)
 
+    @_reported
     def edit(self, name: str, relpath: str, old: str, new: str, count: int = 1):
         text = self._read(relpath)
         found = text.count(old)
         if found != count:
-            raise SystemExit(f"[ilvtg] edit '{name}': expected {count} match(es) in {relpath}, found {found}")
+            self.fail(f"[ilvtg] edit '{name}': expected {count} match(es) in {relpath}, found {found}")
         self._write(relpath, text.replace(old, new))
         self.applied.append(name)
 
+    @_reported
     def copy(self, name: str, src: Path, relpath: str):
         dst = self.source / relpath
         if dst.exists() or relpath in self.pending:
-            raise SystemExit(f"[ilvtg] copy '{name}': {relpath} already exists")
+            self.fail(f"[ilvtg] copy '{name}': {relpath} already exists")
         if not src.is_file():
-            raise SystemExit(f"[ilvtg] copy '{name}': {src} is missing")
+            self.fail(f"[ilvtg] copy '{name}': {src} is missing")
         if self.dry_run:
             self.pending[relpath] = read_exact(src)
         else:
@@ -68,6 +96,7 @@ class Tree:
             shutil.copy2(src, dst)
         self.applied.append(name)
 
+    @_reported
     def replace_region(self, name: str, relpath: str, start: str, end: str, new: str):
         """Replaces the text from `start` (inclusive) up to `end` (exclusive); both anchors must
         occur exactly once."""
@@ -75,21 +104,22 @@ class Tree:
         for anchor in (start, end):
             found = text.count(anchor)
             if found != 1:
-                raise SystemExit(f"[ilvtg] edit '{name}': expected 1 match of an anchor in {relpath}, found {found}")
+                self.fail(f"[ilvtg] edit '{name}': expected 1 match of an anchor in {relpath}, found {found}")
         begin = text.index(start)
         finish = text.index(end)
         if finish < begin:
-            raise SystemExit(f"[ilvtg] edit '{name}': anchors out of order in {relpath}")
+            self.fail(f"[ilvtg] edit '{name}': anchors out of order in {relpath}")
         self._write(relpath, text[:begin] + new + text[finish:])
         self.applied.append(name)
 
+    @_reported
     def copy_binary(self, name: str, src: Path, relpath: str):
         """Copies a binary file (an image); in a dry run only checks that the source exists."""
         dst = self.source / relpath
         if dst.exists() or relpath in self.pending:
-            raise SystemExit(f"[ilvtg] copy '{name}': {relpath} already exists")
+            self.fail(f"[ilvtg] copy '{name}': {relpath} already exists")
         if not src.is_file():
-            raise SystemExit(f"[ilvtg] copy '{name}': {src} is missing")
+            self.fail(f"[ilvtg] copy '{name}': {src} is missing")
         if self.dry_run:
             self.pending[relpath] = ""
         else:
@@ -97,6 +127,7 @@ class Tree:
             shutil.copy2(src, dst)
         self.applied.append(name)
 
+    @_reported
     def write(self, name: str, relpath: str, text: str):
         """Creates or replaces a whole file."""
         self._write_new(relpath, text)
@@ -110,13 +141,15 @@ class Tree:
             dst.parent.mkdir(parents=True, exist_ok=True)
             write_exact(dst, text)
 
+    @_reported
     def remove(self, name: str, relpath: str):
         if not (self.source / relpath).is_file():
-            raise SystemExit(f"[ilvtg] remove '{name}': {relpath} is missing")
+            self.fail(f"[ilvtg] remove '{name}': {relpath} is missing")
         if not self.dry_run:
             (self.source / relpath).unlink()
         self.applied.append(name)
 
+    @_reported
     def append(self, name: str, relpath: str, text: str):
         current = self._read(relpath)
         if not current.endswith("\n"):
@@ -187,19 +220,21 @@ def privacy_layer(t: Tree):
 
 def message_keeping(t: Tree):
     # Deleted by the other side: keep the message, remember it as deleted.
-    f = CORE + "State/AccountStateManagementUtils.swift"
+    f = CORE + "State/Sync/StateReplay+Messages.swift"
     t.edit("keep-deleted-global", f,
-           "            case let .DeleteMessagesWithGlobalIds(ids):\n",
-           "            case let .DeleteMessagesWithGlobalIds(ids) where IlvPrivacy.isEnabled(.keepDeletedMessages):\n"
-           "                ilvKeepDeletedMessages(transaction: transaction, globalIds: ids)\n"
-           "            case let .DeleteMessagesWithGlobalIds(ids):\n")
+           "    func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {\n",
+           "    func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {\n"
+           "        if IlvPrivacy.isEnabled(.keepDeletedMessages) {\n"
+           "            ilvKeepDeletedMessages(transaction: transaction, globalIds: ids)\n"
+           "            return\n"
+           "        }\n")
     t.edit("keep-deleted", f,
-           "            case let .DeleteMessages(ids):\n"
-           "                _internal_deleteMessages(",
-           "            case let .DeleteMessages(ids) where IlvPrivacy.isEnabled(.keepDeletedMessages):\n"
-           "                ilvKeepDeletedMessages(transaction: transaction, ids: ids)\n"
-           "            case let .DeleteMessages(ids):\n"
-           "                _internal_deleteMessages(")
+           "    func applyDeleteMessages(_ ids: [MessageId]) {\n",
+           "    func applyDeleteMessages(_ ids: [MessageId]) {\n"
+           "        if IlvPrivacy.isEnabled(.keepDeletedMessages) {\n"
+           "            ilvKeepDeletedMessages(transaction: transaction, ids: ids)\n"
+           "            return\n"
+           "        }\n")
 
     # Self-destruct timers: drop the timer instead of deleting the message / expiring media.
     t.edit("keep-self-destructing", CORE + "State/ManagedAutoremoveMessageOperations.swift",
@@ -294,7 +329,8 @@ def chat_ui(t: Tree):
     signature = ("func secondaryRightNavigationButtonForChatInterfaceState(context: AccountContext, "
                  "presentationInterfaceState: ChatPresentationInterfaceState, strings: PresentationStrings, "
                  "currentButton: ChatNavigationButton?, target: Any?, selector: Selector?, "
-                 "chatInfoNavigationButton: ChatNavigationButton?, moreInfoNavigationButton: ChatNavigationButton?) "
+                 "chatInfoNavigationButton: ChatNavigationButton?, moreInfoNavigationButton: ChatNavigationButton?, "
+                 "sideListKind: ChatSideListKind?) "
                  "-> ChatNavigationButton? {\n")
     t.edit("chat-ghost-button", "submodules/TelegramUI/Sources/ChatInterfaceStateNavigationButtons.swift",
            signature,
@@ -303,7 +339,7 @@ def chat_ui(t: Tree):
            "        return ilvButton\n"
            "    }\n")
 
-    # Tab bar settings: Contacts tab can be hidden; changes apply at once.
+    # Tab bar settings (order, titles); changes apply at once.
     t.copy("tabs-refresh-source", ROOT / "src/TelegramUI/IlvRootTabs.swift",
            "submodules/TelegramUI/Sources/Ilv/IlvRootTabs.swift")
     f = "submodules/TelegramUI/Sources/TelegramRootController.swift"
@@ -311,11 +347,6 @@ def chat_ui(t: Tree):
            "    public var accountSettingsController: PeerInfoScreen?\n",
            "    public var accountSettingsController: PeerInfoScreen?\n"
            "    private var ilvTabsDisposable: Disposable?\n")
-    t.edit("tabs-contacts-add", f,
-           "        controllers.append(contactsController)\n",
-           "        if !IlvTabs.hideContacts {\n"
-           "            controllers.append(contactsController)\n"
-           "        }\n")
     t.edit("tabs-observe", f,
            "        accountSettingsController.parentController = self\n"
            "        controllers.append(accountSettingsController)\n",
@@ -327,11 +358,6 @@ def chat_ui(t: Tree):
            "            })\n"
            "        }\n"
            "        controllers.append(accountSettingsController)\n")
-    t.edit("tabs-contacts-update", f,
-           "        controllers.append(self.contactsController!)\n",
-           "        if !IlvTabs.hideContacts {\n"
-           "            controllers.append(self.contactsController!)\n"
-           "        }\n")
     t.edit("tabs-titles", "submodules/TelegramUI/Components/TabBarComponent/Sources/TabBarComponent.swift",
            "                        showsTitle: !component.isCompact,\n",
            "                        showsTitle: !component.isCompact && !UserDefaults.standard.bool(forKey: \"ilvtg.tabs.hideTitles\"),\n",
@@ -381,6 +407,25 @@ def settings_screen(t: Tree):
            "submodules/SettingsUI/Sources/Ilv/IlvExtrasControllers.swift")
     t.copy("settings-controls", ROOT / "src/SettingsUI/IlvControls.swift",
            "submodules/SettingsUI/Sources/Ilv/IlvControls.swift")
+
+    # The chat preview at the top of each ilvtg settings category can show an edited message and
+    # a kept deleted one ("изменено", "удалено").
+    f = "submodules/SettingsUI/Sources/Themes/ThemeSettingsChatPreviewItem.swift"
+    t.edit("preview-flags", f,
+           "    let nameColor: PeerColor\n"
+           "    let backgroundEmojiId: Int64?\n"
+           "}\n",
+           "    let nameColor: PeerColor\n"
+           "    let backgroundEmojiId: Int64?\n"
+           "    var ilvEdited: Bool = false\n"
+           "    var ilvDeleted: Bool = false\n"
+           "}\n")
+    t.edit("preview-deleted", f,
+           "id: EngineMessage.Id(peerId: messageItem.outgoing ? otherPeerId : peerId, namespace: 0, id: 1)",
+           "id: EngineMessage.Id(peerId: messageItem.ilvDeleted ? IlvDeletedMessages.previewPeerId : (messageItem.outgoing ? otherPeerId : peerId), namespace: 0, id: 1)")
+    t.edit("preview-edited", f,
+           "text: messageItem.text, attributes: messageItem.reply != nil ? [ReplyMessageAttribute(messageId: replyMessageId, threadMessageId: nil, quote: nil, isQuote: false, innerSubject: nil)] : [], ",
+           "text: messageItem.text, attributes: ilvPreviewAttributes(messageItem.reply != nil ? [ReplyMessageAttribute(messageId: replyMessageId, threadMessageId: nil, quote: nil, isQuote: false, innerSubject: nil)] : [], edited: messageItem.ilvEdited), ")
 
     f = "submodules/SettingsUI/Sources/Privacy and Security/PrivacyAndSecurityController.swift"
     t.edit("pas-argument", f,
@@ -653,9 +698,9 @@ def appearance(t: Tree):
            "        imageView.image = self.imageViewImage\n"
            "        imageView.alpha = CGFloat(ilvBubbleAlpha())\n")
     t.edit("bubble-alpha-backdrop", f,
-           "                        self.insertSubnode(backgroundContent, at: 0)\n",
-           "                        backgroundContent.alpha = CGFloat(ilvBubbleAlpha())\n"
-           "                        self.insertSubnode(backgroundContent, at: 0)\n",
+           "                self.insertSubnode(backgroundContent, at: 0)\n",
+           "                backgroundContent.alpha = CGFloat(ilvBubbleAlpha())\n"
+           "                self.insertSubnode(backgroundContent, at: 0)\n",
            count=2)
     t.append("bubble-alpha-helper", f,
              "\n"
@@ -719,14 +764,14 @@ def ayu_features(t: Tree):
            "    |> mapToSignal { messages -> Signal<[MessageId?], NoError> in\n")
 
     # Edit history: the stored text before a server edit replaces it.
-    t.edit("edit-history", core + "State/AccountStateManagementUtils.swift",
-           "                    return .update(mergedServerMessageUpdate(previous: previousMessage, updated: message))\n"
-           "                })\n"
-           "                if let generatedEvent = generatedEvent {\n",
-           "                    ilvRecordEdit(previous: previousMessage, updatedText: message.text)\n"
-           "                    return .update(mergedServerMessageUpdate(previous: previousMessage, updated: message))\n"
-           "                })\n"
-           "                if let generatedEvent = generatedEvent {\n")
+    t.edit("edit-history", core + "State/Sync/StateReplay+Messages.swift",
+           "            return .update(mergedServerMessageUpdate(previous: previousMessage, updated: message))\n"
+           "        })\n"
+           "        // A fetch in flight",
+           "            ilvRecordEdit(previous: previousMessage, updatedText: message.text)\n"
+           "            return .update(mergedServerMessageUpdate(previous: previousMessage, updated: message))\n"
+           "        })\n"
+           "        // A fetch in flight")
 
     # "Restrict saving content" ignored on this device (copy, save, screenshots, sharing).
     t.edit("copy-protection-message", core + "Utils/MessageUtils.swift",
@@ -1035,13 +1080,13 @@ def more_features(t: Tree):
     t.copy("chat-extras-source", ROOT / "src/TelegramUI/IlvChatExtras.swift",
            "submodules/TelegramUI/Sources/Ilv/IlvChatExtras.swift")
     t.edit("confirm-media-send", "submodules/TelegramUI/Sources/ChatController.swift",
-           "    func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false) {\n",
-           "    func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false) {\n"
+           "    func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false, presentSchedulePickerInOverlay: Bool = false) {\n",
+           "    func sendMessages(_ messages: [EnqueueMessage], media: Bool = false, postpone: Bool = false, commit: Bool = false, presentSchedulePickerInOverlay: Bool = false) {\n"
            "        if !commit, ilvConfirmSendIfNeeded(context: self.context, messages: messages, present: { [weak self] controller in\n"
            "            self?.present(controller, in: .window(.root))\n"
            "        }, send: { [weak self] in\n"
            "            IlvSendConfirm.bypass = true\n"
-           "            self?.sendMessages(messages, media: media, postpone: postpone, commit: commit)\n"
+           "            self?.sendMessages(messages, media: media, postpone: postpone, commit: commit, presentSchedulePickerInOverlay: presentSchedulePickerInOverlay)\n"
            "            IlvSendConfirm.bypass = false\n"
            "        }) {\n"
            "            return\n"
@@ -1103,9 +1148,9 @@ def spy_features(t: Tree):
            "        let ilvSettingsIndex = controllers.firstIndex(where: { $0 === accountSettingsController }) ?? (controllers.count - 1)\n"
            "        tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? ilvSettingsIndex : chatsIndex)\n")
     t.edit("tabs-order-update", f,
-           "        // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.\n",
+           "        // A removed selected tab would otherwise fall back to index 0: select Chats instead.\n",
            "        controllers = self.ilvOrderedTabs(controllers)\n"
-           "        // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.\n")
+           "        // A removed selected tab would otherwise fall back to index 0: select Chats instead.\n")
     t.edit("tabs-custom-titles", "submodules/TelegramUI/Components/TabBarComponent/Sources/TabBarComponent.swift",
            "                title = tabBarItem.title ?? \" \"\n",
            "                title = { () -> String in\n"
@@ -1166,10 +1211,6 @@ def spy_features(t: Tree):
     # unused) instead of the floating glass one. Edit toolbars and side (iPad) placement keep the
     # new bar.
     f = "submodules/TabBarUI/Sources/TabBarContollerNode.swift"
-    t.edit("classic-tabbar-import", f,
-           "import GlassControls\n",
-           "import GlassControls\n"
-           "import LottieSettings\n")
     t.edit("classic-tabbar-properties", f,
            "    private let tabBarView = ComponentView<Empty>()\n",
            "    private let tabBarView = ComponentView<Empty>()\n"
@@ -1181,7 +1222,7 @@ def spy_features(t: Tree):
            "        if UserDefaults.standard.bool(forKey: \"ilvtg.privacy.classicDesign\") {\n"
            "            let legacyTabBar = TabBarNode(theme: theme, itemSelected: itemSelected, contextAction: { [weak self] index, _, gesture in\n"
            "                self?.ilvLegacyContextAction(index: index, gesture: gesture)\n"
-           "            }, swipeAction: swipeAction, lottieSettings: .noAccountFallback)\n"
+           "            }, swipeAction: swipeAction)\n"
            "            self.ilvLegacyTabBar = legacyTabBar\n"
            "            self.addSubnode(legacyTabBar)\n"
            "            self.ilvLegacySeparator.backgroundColor = theme.rootController.tabBar.separatorColor\n"
@@ -1669,6 +1710,7 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("--no-git-check", action="store_true", help="for an unpacked archive instead of a git checkout")
     parser.add_argument("--dry-run", action="store_true", help="check that every edit matches without writing anything")
+    parser.add_argument("--report", action="store_true", help="like --dry-run, but list every mismatch instead of stopping at the first")
     args = parser.parse_args()
     source = args.source.resolve()
 
@@ -1683,7 +1725,7 @@ def main():
     if marker.exists():
         raise SystemExit("[ilvtg] changes are already applied to this tree")
 
-    t = Tree(source, dry_run=args.dry_run)
+    t = Tree(source, dry_run=args.dry_run, report=args.report)
     privacy_layer(t)
     message_keeping(t)
     media_privacy(t)
@@ -1706,6 +1748,11 @@ def main():
     branding(t, app)
     build_tweaks(t, app)
 
+    if args.report:
+        for error in t.errors:
+            print(error)
+        print(f"[ilvtg] report: {len(t.applied)} changes match, {len(t.errors)} do not")
+        return
     if args.dry_run:
         print(f"[ilvtg] dry run: all {len(t.applied)} changes match, nothing written")
         return

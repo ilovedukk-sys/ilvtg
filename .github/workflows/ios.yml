@@ -106,8 +106,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/bazel-cache
           key: bazel-${{ env.CONFIGURATION }}-${{ hashFiles('upstream.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # The last line reuses a cache from an older Telegram version: Bazel's disk cache is
+          # keyed by content, so the modules that did not change still come from it.
           restore-keys: |
             bazel-${{ env.CONFIGURATION }}-${{ hashFiles('upstream.json') }}-
+            bazel-${{ env.CONFIGURATION }}-
       - name: Build
         run: python3 -u ci/build.py telegram --configuration "$CONFIGURATION" --cache-dir "$RUNNER_TEMP/bazel-cache" --out "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
