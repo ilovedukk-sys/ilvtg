@@ -159,8 +159,8 @@ public struct IlvStrings {
     var appearanceHeader: String { return t("ОФОРМЛЕНИЕ", "APPEARANCE") }
     var appearanceFooter: String {
         return t(
-            "Классический дизайн убирает стеклянный эффект: панель вкладок, кнопки и шапки становятся обычными непрозрачными, как в старом Telegram (расположение элементов остаётся новым). Включается после перезапуска приложения. Прозрачность применяется к пузырям сообщений после повторного открытия чата.",
-            "Classic design removes the glass effect: the tab bar, buttons and headers become plain and opaque, as in the old Telegram (the layout stays new). Takes effect after restarting the app. Transparency applies to message bubbles after reopening a chat."
+            "Классический дизайн (по умолчанию выключен): внизу — прежняя сплошная панель вкладок на всю ширину, а кнопки и шапки становятся обычными непрозрачными, без стекла, как в старом Telegram. Включается и выключается после перезапуска приложения. Прозрачность применяется к пузырям сообщений после повторного открытия чата.",
+            "Classic design (off by default): the old full-width tab bar at the bottom, and plain opaque buttons and headers without glass, as in the old Telegram. Takes effect after restarting the app. Transparency applies to message bubbles after reopening a chat."
         )
     }
     var bubbleAlphaHeader: String { return t("ПРОЗРАЧНОСТЬ СООБЩЕНИЙ", "MESSAGE TRANSPARENCY") }

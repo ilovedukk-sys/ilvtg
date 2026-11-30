@@ -1159,6 +1159,75 @@ def spy_features(t: Tree):
            "                GlassBackgroundView.useCustomGlassImpl = settings.fakeGlass\n",
            "                GlassBackgroundView.useCustomGlassImpl = settings.fakeGlass || ilvClassicDesignEnabled()\n")
 
+    # Classic design, part two: the old full-width tab bar (TabBarNode, still in upstream but
+    # unused) instead of the floating glass one. Edit toolbars and side (iPad) placement keep the
+    # new bar.
+    f = "submodules/TabBarUI/Sources/TabBarContollerNode.swift"
+    t.edit("classic-tabbar-import", f,
+           "import GlassControls\n",
+           "import GlassControls\n"
+           "import LottieSettings\n")
+    t.edit("classic-tabbar-properties", f,
+           "    private let tabBarView = ComponentView<Empty>()\n",
+           "    private let tabBarView = ComponentView<Empty>()\n"
+           "    private var ilvLegacyTabBar: TabBarNode?\n"
+           "    private let ilvLegacySeparator = ASDisplayNode()\n"
+           "    private let ilvContextSource = ContextExtractedContentContainingView(frame: CGRect())\n")
+    t.edit("classic-tabbar-create", f,
+           "        //self.addSubnode(self.tabBarNode)\n",
+           "        if UserDefaults.standard.bool(forKey: \"ilvtg.privacy.classicDesign\") {\n"
+           "            let legacyTabBar = TabBarNode(theme: theme, itemSelected: itemSelected, contextAction: { [weak self] index, _, gesture in\n"
+           "                self?.ilvLegacyContextAction(index: index, gesture: gesture)\n"
+           "            }, swipeAction: swipeAction, lottieSettings: .noAccountFallback)\n"
+           "            self.ilvLegacyTabBar = legacyTabBar\n"
+           "            self.addSubnode(legacyTabBar)\n"
+           "            self.ilvLegacySeparator.backgroundColor = theme.rootController.tabBar.separatorColor\n"
+           "            self.addSubnode(self.ilvLegacySeparator)\n"
+           "        }\n"
+           "        //self.addSubnode(self.tabBarNode)\n")
+    t.edit("classic-tabbar-layout", f,
+           "    private func updateImpl(params: Params, transition: ContainedViewLayoutTransition) -> CGFloat? {\n",
+           "    private func updateImpl(params: Params, transition: ContainedViewLayoutTransition) -> CGFloat? {\n"
+           "        if let ilvLegacyTabBar = self.ilvLegacyTabBar {\n"
+           "            if params.toolbar == nil && self.sidePlacement(for: params.layout) == nil {\n"
+           "                return self.ilvClassicLayout(params: params, legacyTabBar: ilvLegacyTabBar, transition: transition)\n"
+           "            }\n"
+           "            ilvLegacyTabBar.alpha = 0.0\n"
+           "            self.ilvLegacySeparator.alpha = 0.0\n"
+           "        }\n")
+    t.edit("classic-tabbar-theme", f,
+           "        self.disabledOverlayNode.backgroundColor = theme.rootController.tabBar.backgroundColor.withAlphaComponent(0.5)\n"
+           "        self.requestUpdate()\n",
+           "        self.disabledOverlayNode.backgroundColor = theme.rootController.tabBar.backgroundColor.withAlphaComponent(0.5)\n"
+           "        self.ilvLegacyTabBar?.updateTheme(theme)\n"
+           "        self.ilvLegacySeparator.backgroundColor = theme.rootController.tabBar.separatorColor\n"
+           "        self.requestUpdate()\n")
+    t.edit("classic-tabbar-frame", f,
+           "    func frameForControllerTab(at index: Int) -> CGRect? {\n"
+           "        guard let tabBarView = self.tabBarView.view as? TabBarComponent.View else {\n",
+           "    func frameForControllerTab(at index: Int) -> CGRect? {\n"
+           "        if let ilvLegacyTabBar = self.ilvLegacyTabBar, ilvLegacyTabBar.alpha > 0.0, index >= 0, index < ilvLegacyTabBar.tabBarItems.count, let frame = ilvLegacyTabBar.frameForControllerTab(at: index) {\n"
+           "            return self.view.convert(frame, from: ilvLegacyTabBar.view)\n"
+           "        }\n"
+           "        guard let tabBarView = self.tabBarView.view as? TabBarComponent.View else {\n")
+    t.edit("classic-tabbar-hit", f,
+           "    func isPointInsideContentArea(point: CGPoint) -> Bool {\n",
+           "    func isPointInsideContentArea(point: CGPoint) -> Bool {\n"
+           "        if let ilvLegacyTabBar = self.ilvLegacyTabBar, ilvLegacyTabBar.alpha > 0.0 {\n"
+           "            return point.y < ilvLegacyTabBar.frame.minY\n"
+           "        }\n")
+    t.edit("classic-tabbar-items", f,
+           "        self.tabBarItems = items\n",
+           "        self.tabBarItems = items\n"
+           "        self.ilvLegacyTabBar?.tabBarItems = items\n")
+    t.edit("classic-tabbar-selected", f,
+           "        self.selectedIndex = index\n"
+           "        self.isChangingSelectedIndex = true\n",
+           "        self.selectedIndex = index\n"
+           "        self.ilvLegacyTabBar?.selectedIndex = index\n"
+           "        self.isChangingSelectedIndex = true\n")
+    t.append("classic-tabbar-helpers", f, CLASSIC_TABBAR_SWIFT)
+
     # Reading in ghost mode: the read mark set on this device survives the server's read state.
     t.edit("ghost-read-floor-record", CORE + "State/SynchronizePeerReadState.swift",
            "private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {\n",
@@ -1273,6 +1342,50 @@ extension GlassBackgroundView {
             path.lineWidth = 1.0 / UIScreen.main.scale
             path.stroke()
         }.stretchableImage(withLeftCapWidth: leftCap, topCapHeight: topCap)
+    }
+}
+"""
+
+
+CLASSIC_TABBAR_SWIFT = """
+// ilvtg — classic design: the old full-width tab bar.
+extension TabBarControllerNode {
+    private func ilvClassicLayout(params: Params, legacyTabBar: TabBarNode, transition: ContainedViewLayoutTransition) -> CGFloat? {
+        self.tabBarView.view?.alpha = 0.0
+        if let toolbar = self.toolbar {
+            self.toolbar = nil
+            toolbar.view?.removeFromSuperview()
+        }
+        let layout = params.layout
+        let bottomInset = layout.insets(options: []).bottom
+        let height: CGFloat = 49.0 + bottomInset
+        let frame = CGRect(x: 0.0, y: layout.size.height - (self.tabBarHidden ? 0.0 : height), width: layout.size.width, height: height)
+        transition.updateFrame(node: legacyTabBar, frame: frame)
+        legacyTabBar.updateLayout(size: frame.size, leftInset: layout.safeInsets.left, rightInset: layout.safeInsets.right, additionalSideInsets: layout.additionalInsets, bottomInset: bottomInset, transition: transition)
+        transition.updateFrame(node: self.ilvLegacySeparator, frame: CGRect(x: 0.0, y: frame.minY - UIScreenPixel, width: frame.width, height: UIScreenPixel))
+        legacyTabBar.alpha = 1.0
+        self.ilvLegacySeparator.alpha = 1.0
+        self.view.bringSubviewToFront(legacyTabBar.view)
+        self.view.bringSubviewToFront(self.ilvLegacySeparator.view)
+        transition.updateFrame(node: self.disabledOverlayNode, frame: frame)
+        return layout.size.height - frame.minY
+    }
+
+    /// The new context menus expect a view to extract; the old bar has nodes. A plain view over the
+    /// pressed tab stands in for it, so the long-press menus (folders, lock, accounts) still open.
+    private func ilvLegacyContextAction(index: Int, gesture: ContextGesture) {
+        guard let legacyTabBar = self.ilvLegacyTabBar, index >= 0, index < legacyTabBar.tabBarItems.count, let itemFrame = legacyTabBar.frameForControllerTab(at: index) else {
+            return
+        }
+        let frame = self.view.convert(itemFrame, from: legacyTabBar.view)
+        let source = self.ilvContextSource
+        source.frame = frame
+        source.contentView.frame = CGRect(origin: CGPoint(), size: frame.size)
+        source.contentRect = CGRect(origin: CGPoint(), size: frame.size)
+        if source.superview == nil {
+            self.view.addSubview(source)
+        }
+        self.contextAction(index, source, gesture)
     }
 }
 """
