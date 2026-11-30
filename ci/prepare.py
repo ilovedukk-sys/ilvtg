@@ -1135,6 +1135,30 @@ def spy_features(t: Tree):
            "            })))\n"
            "            items.append(.action(ContextMenuActionItem(text: hasFolders ? strongSelf.presentationData.strings.ChatList_EditFolders")
 
+    # Classic design: opaque bars and buttons instead of glass. Telegram's own glass imitation
+    # (used before iOS 26) is switched on and drawn as a flat fill with a hairline border.
+    f = "submodules/TelegramUI/Components/GlassBackgroundComponent/Sources/GlassBackgroundComponent.swift"
+    t.edit("classic-design-draw", f,
+           "                #if DEBUG\n"
+           "                //foregroundView.image = nil\n"
+           "                #endif\n",
+           "                if ilvClassicDesignEnabled(), let ilvFill = GlassBackgroundView.ilvClassicFill(isDark: isDark, tintColor: tintColor) {\n"
+           "                    foregroundView.image = GlassBackgroundView.ilvClassicImage(shape: shape, size: size, inset: shadowInset, fillColor: ilvFill, isDark: isDark)\n"
+           "                    self.shadowView?.isHidden = true\n"
+           "                    self.legacyView?.isHidden = true\n"
+           "                }\n"
+           "                #if DEBUG\n"
+           "                //foregroundView.image = nil\n"
+           "                #endif\n")
+    t.append("classic-design-helpers", f, CLASSIC_DESIGN_SWIFT)
+    f = "submodules/TelegramUI/Sources/SharedAccountContext.swift"
+    t.edit("classic-design-init", f,
+           "        GlassBackgroundView.useCustomGlassImpl = immediateExperimentalUISettingsValue.with({ $0.fakeGlass })\n",
+           "        GlassBackgroundView.useCustomGlassImpl = immediateExperimentalUISettingsValue.with({ $0.fakeGlass }) || ilvClassicDesignEnabled()\n")
+    t.edit("classic-design-update", f,
+           "                GlassBackgroundView.useCustomGlassImpl = settings.fakeGlass\n",
+           "                GlassBackgroundView.useCustomGlassImpl = settings.fakeGlass || ilvClassicDesignEnabled()\n")
+
     # Reading in ghost mode: the read mark set on this device survives the server's read state.
     t.edit("ghost-read-floor-record", CORE + "State/SynchronizePeerReadState.swift",
            "private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {\n",
@@ -1170,6 +1194,88 @@ def spy_features(t: Tree):
     t.append("ghost-read-floor-var", "submodules/Postbox/Sources/Postbox.swift",
              "\n/// ilvtg: the read mark kept on this device for a chat read in ghost mode (set by TelegramCore).\n"
              "public var postboxIncomingReadFloor: ((PeerId) -> MessageId.Id?)?\n")
+
+
+CLASSIC_DESIGN_SWIFT = """
+// ilvtg — classic design (Settings → ilvtg → Appearance): opaque backgrounds instead of glass.
+// TelegramCore's IlvStore mirrors this key to UserDefaults.
+public func ilvClassicDesignEnabled() -> Bool {
+    return UserDefaults.standard.bool(forKey: "ilvtg.privacy.classicDesign")
+}
+
+extension GlassBackgroundView {
+    /// The flat color for a glass background; nil keeps the clear glass used over photos and video.
+    static func ilvClassicFill(isDark: Bool, tintColor: TintColor) -> UIColor? {
+        switch tintColor.kind {
+        case .panel:
+            return isDark ? UIColor(rgb: 0x1c1c1d) : UIColor(rgb: 0xf7f7f7)
+        case .clear:
+            return nil
+        case let .custom(style, color):
+            if case .clear = style {
+                return nil
+            }
+            var alpha: CGFloat = 0.0
+            color.getRed(nil, green: nil, blue: nil, alpha: &alpha)
+            if alpha < 0.05 {
+                return isDark ? UIColor(rgb: 0x1c1c1d) : UIColor(rgb: 0xf7f7f7)
+            }
+            return color.withAlphaComponent(1.0)
+        }
+    }
+
+    private static func ilvRoundedPath(_ rect: CGRect, _ radii: CornerRadii) -> UIBezierPath {
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: rect.minX + radii.topLeft, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - radii.topRight, y: rect.minY))
+        path.addArc(withCenter: CGPoint(x: rect.maxX - radii.topRight, y: rect.minY + radii.topRight), radius: radii.topRight, startAngle: -CGFloat.pi / 2.0, endAngle: 0.0, clockwise: true)
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - radii.bottomRight))
+        path.addArc(withCenter: CGPoint(x: rect.maxX - radii.bottomRight, y: rect.maxY - radii.bottomRight), radius: radii.bottomRight, startAngle: 0.0, endAngle: CGFloat.pi / 2.0, clockwise: true)
+        path.addLine(to: CGPoint(x: rect.minX + radii.bottomLeft, y: rect.maxY))
+        path.addArc(withCenter: CGPoint(x: rect.minX + radii.bottomLeft, y: rect.maxY - radii.bottomLeft), radius: radii.bottomLeft, startAngle: CGFloat.pi / 2.0, endAngle: CGFloat.pi, clockwise: true)
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + radii.topLeft))
+        path.addArc(withCenter: CGPoint(x: rect.minX + radii.topLeft, y: rect.minY + radii.topLeft), radius: radii.topLeft, startAngle: CGFloat.pi, endAngle: CGFloat.pi * 1.5, clockwise: true)
+        path.close()
+        return path
+    }
+
+    /// A stretchable image laid out like the glass images: the shape filled with one color and
+    /// a hairline border, no highlights, blur or shadow.
+    static func ilvClassicImage(shape: Shape, size: CGSize, inset: CGFloat, fillColor: UIColor, isDark: Bool) -> UIImage {
+        let imageSize: CGSize
+        let innerRect: CGRect
+        let radii: CornerRadii
+        let leftCap: Int
+        let topCap: Int
+        switch shape {
+        case let .roundedRect(cornerRadius):
+            let diameter = max(2.0, cornerRadius * 2.0)
+            imageSize = CGSize(width: diameter + inset * 2.0, height: diameter + inset * 2.0)
+            innerRect = CGRect(x: inset, y: inset, width: diameter, height: diameter)
+            radii = CornerRadii(topLeft: cornerRadius, topRight: cornerRadius, bottomLeft: cornerRadius, bottomRight: cornerRadius)
+            leftCap = Int(imageSize.width * 0.5)
+            topCap = Int(imageSize.height * 0.5)
+        case let .customRoundedRect(cornerRadii):
+            let clamped = GlassBackgroundView.clampedCornerRadii(size: size, cornerRadii: cornerRadii)
+            let metrics = legacyResizableImageMetrics(cornerRadii: clamped, inset: inset)
+            imageSize = metrics.imageSize
+            innerRect = metrics.innerRect
+            radii = clamped
+            leftCap = metrics.leftCapWidth
+            topCap = metrics.topCapHeight
+        }
+        let border = isDark ? UIColor(white: 1.0, alpha: 0.12) : UIColor(white: 0.0, alpha: 0.12)
+        return UIGraphicsImageRenderer(size: imageSize).image { _ in
+            let path = GlassBackgroundView.ilvRoundedPath(innerRect, radii)
+            fillColor.setFill()
+            path.fill()
+            border.setStroke()
+            path.lineWidth = 1.0 / UIScreen.main.scale
+            path.stroke()
+        }.stretchableImage(withLeftCapWidth: leftCap, topCapHeight: topCap)
+    }
+}
+"""
 
 
 def png_size(path: Path):

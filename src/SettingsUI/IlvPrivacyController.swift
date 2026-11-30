@@ -159,8 +159,8 @@ public struct IlvStrings {
     var appearanceHeader: String { return t("ОФОРМЛЕНИЕ", "APPEARANCE") }
     var appearanceFooter: String {
         return t(
-            "Прозрачность применяется к пузырям сообщений после повторного открытия чата.",
-            "Transparency applies to message bubbles after reopening a chat."
+            "Классический дизайн убирает стеклянный эффект: панель вкладок, кнопки и шапки становятся обычными непрозрачными, как в старом Telegram (расположение элементов остаётся новым). Включается после перезапуска приложения. Прозрачность применяется к пузырям сообщений после повторного открытия чата.",
+            "Classic design removes the glass effect: the tab bar, buttons and headers become plain and opaque, as in the old Telegram (the layout stays new). Takes effect after restarting the app. Transparency applies to message bubbles after reopening a chat."
         )
     }
     var bubbleAlphaHeader: String { return t("ПРОЗРАЧНОСТЬ СООБЩЕНИЙ", "MESSAGE TRANSPARENCY") }
@@ -290,6 +290,8 @@ public struct IlvStrings {
             return t("Уведомлять, когда отслеживаемые в сети", "Alert when tracked people are online")
         case .streamerWhileRecording:
             return t("Стример при записи экрана", "Streamer mode while recording")
+        case .classicDesign:
+            return t("Классический дизайн (без стекла)", "Classic design (no glass)")
         }
     }
 
@@ -1045,6 +1047,7 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.footer(59, .accent, strings.t("Цвет кнопок, ссылок и ваших сообщений во встроенных темах. Если в Telegram выбран свой цвет темы, он остаётся. Если цвет не сменился сразу, перезапустите приложение.", "The color of buttons, links and your messages in the built-in themes. A color you picked in Telegram's own theme settings stays. If it doesn't change right away, restart the app.")))
 
     entries.append(.header(200, .appearance, strings.appearanceHeader))
+    entries.append(.toggle(201, .appearance, .classicDesign, strings.label(.classicDesign), state.value(.classicDesign)))
     entries.append(.toggle(202, .appearance, .streamerMode, strings.label(.streamerMode), state.value(.streamerMode)))
     entries.append(.toggle(207, .appearance, .streamerWhileRecording, strings.label(.streamerWhileRecording), state.value(.streamerWhileRecording)))
     entries.append(.toggle(203, .appearance, .showPeerId, strings.label(.showPeerId), state.value(.showPeerId)))
