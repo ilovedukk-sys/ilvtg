@@ -1320,7 +1320,7 @@ extension GlassBackgroundView {
     /// The flat color for a glass background; nil keeps the clear glass used over photos and video.
     static func ilvClassicFill(isDark: Bool, tintColor: TintColor) -> UIColor? {
         switch tintColor.kind {
-        case .panel:
+        case .panel, .untinted:
             return isDark ? UIColor(rgb: 0x1c1c1d) : UIColor(rgb: 0xf7f7f7)
         case .clear:
             return nil
