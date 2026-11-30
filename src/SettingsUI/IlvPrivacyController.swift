@@ -292,6 +292,8 @@ public struct IlvStrings {
             return t("Стример при записи экрана", "Streamer mode while recording")
         case .classicDesign:
             return t("Классический дизайн (без стекла)", "Classic design (no glass)")
+        case .developerStats:
+            return t("Статистика для разработчиков", "Developer statistics")
         }
     }
 
@@ -561,6 +563,7 @@ private enum IlvPrivacySection: Int32 {
     case chatTools
     case preview
     case accent
+    case developer
 }
 
 private enum IlvPrivacyAction: Equatable {
@@ -940,7 +943,7 @@ private func ilvPage(of section: IlvPrivacySection) -> IlvPage {
         return .messages
     case .battery:
         return .tools
-    case .location, .tools:
+    case .location, .tools, .developer:
         return .tools
     case .privacyTools:
         return .security
@@ -1109,6 +1112,9 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.toggle(381, .calls, .confirmCalls, strings.label(.confirmCalls), state.value(.confirmCalls)))
     entries.append(.footer(399, .calls, strings.callsFooter))
 
+    entries.append(.header(290, .developer, strings.t("ДЛЯ РАЗРАБОТЧИКОВ", "FOR DEVELOPERS")))
+    entries.append(.toggle(291, .developer, .developerStats, strings.label(.developerStats), state.value(.developerStats)))
+    entries.append(.footer(292, .developer, strings.t("Плавающая панель поверх приложения: сколько памяти занимает ilvtg и сколько ещё доступно, загрузка процессора (100% — одно ядро полностью), число потоков, кадров в секунду, нагрев телефона, заряд и время работы. Перетаскивайте панель пальцем, нажатие сворачивает и разворачивает её. Обновляется раз в секунду, пока включена.", "A floating panel over the app: how much memory ilvtg uses and how much is still available, CPU load (100% = one core fully busy), threads, frames per second, thermal state, battery and uptime. Drag it to move it, tap to collapse or expand. Updates every second while on.")))
     entries.append(.header(300, .tools, strings.toolsHeader))
     entries.append(.action(301, .tools, .exportChat, strings.exportChat))
     entries.append(.footer(319, .tools, strings.exportFooter))
@@ -1286,6 +1292,7 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
 
     let arguments = IlvPrivacyControllerArguments(toggle: { option, value in
         IlvPrivacy.setEnabled(option, value)
+        NotificationCenter.default.post(name: Notification.Name("ilvtg.settingsChanged"), object: nil)
         refresh()
     }, setGhostMode: { value in
         IlvPrivacy.setGhostModeEnabled(value)

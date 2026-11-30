@@ -89,12 +89,14 @@ public enum IlvPrivacyOption: String, CaseIterable {
     /// Opaque bars and buttons instead of the glass design (read from UserDefaults by
     /// GlassBackgroundComponent, mirrored key).
     case classicDesign
+    /// A floating panel with memory, CPU, FPS, thermal state and battery.
+    case developerStats
 
     public var defaultValue: Bool {
         switch self {
         case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline, .streamerWhileRecording:
             return true
-        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers:
+        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .developerStats, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers:
             return false
         }
     }

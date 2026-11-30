@@ -982,7 +982,8 @@ def more_features(t: Tree):
            "                (self?.mainWindow?.viewController as? TelegramRootController)?.popToRoot(animated: false)\n"
            "                appLockContext?.lock()\n"
            "            }\n"
-           "            IlvPrivacyShield.shared.install()\n")
+           "            IlvPrivacyShield.shared.install()\n"
+           "            IlvDevStats.shared.install()\n")
 
     # Once per account and launch: cache cleanup and the watcher for chats from strangers.
     t.edit("account-started", "submodules/TelegramUI/Sources/AccountContext.swift",
@@ -1052,6 +1053,8 @@ def spy_features(t: Tree):
     transcription on the device, tab order and titles, and reading in ghost mode."""
     t.copy("shield-source", ROOT / "src/TelegramUI/IlvShield.swift",
            "submodules/TelegramUI/Sources/Ilv/IlvShield.swift")
+    t.copy("dev-stats-source", ROOT / "src/TelegramUI/IlvDevStats.swift",
+           "submodules/TelegramUI/Sources/Ilv/IlvDevStats.swift")
 
     # Hidden chats are left out of every chat list (main list, archive, folders, pickers).
     t.edit("hidden-chats", "submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift",
