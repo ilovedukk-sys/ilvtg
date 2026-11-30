@@ -1,4 +1,4 @@
-// ilvtg — cherry accent color for the built-in themes.
+// ilvtg — the accent color for the built-in themes (cherry by default).
 // Copied into submodules/TelegramPresentationData/Sources/ by ci/prepare.py and applied in
 // makePresentationTheme (edit "cherry-accent").
 
@@ -10,10 +10,11 @@ import TelegramUIPreferences
 
 private let ilvDefaultBlueAccents: Set<UInt32> = [0x0088ff, 0x3e88f7, 0x007aff, 0x007ee5]
 
-/// The accent color for a built-in theme: cherry when none was chosen or the default blue is in
-/// use, the user's own choice otherwise.
+/// The accent color for a built-in theme: the color chosen in Settings → ilvtg → Appearance
+/// (cherry by default) when no accent was chosen in Telegram or the default blue is in use, the
+/// user's own Telegram accent otherwise.
 func ilvAccentColor(_ accentColor: UIColor?, reference: PresentationBuiltinThemeReference) -> UIColor? {
-    if !IlvPrivacy.isEnabled(.cherryAccent) {
+    guard let colors = IlvAppearance.accentColors else {
         return accentColor
     }
     if let accentColor = accentColor, !ilvDefaultBlueAccents.contains(accentColor.rgb) {
@@ -21,8 +22,8 @@ func ilvAccentColor(_ accentColor: UIColor?, reference: PresentationBuiltinTheme
     }
     switch reference {
     case .night, .nightAccent:
-        return UIColor(rgb: 0xe0446a)
+        return UIColor(rgb: colors.1)
     case .day, .dayClassic:
-        return UIColor(rgb: 0xb3133d)
+        return UIColor(rgb: colors.0)
     }
 }

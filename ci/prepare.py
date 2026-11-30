@@ -379,6 +379,8 @@ def settings_screen(t: Tree):
            "submodules/SettingsUI/Sources/Ilv/IlvJournalController.swift")
     t.copy("extras-screens", ROOT / "src/SettingsUI/IlvExtrasControllers.swift",
            "submodules/SettingsUI/Sources/Ilv/IlvExtrasControllers.swift")
+    t.copy("settings-controls", ROOT / "src/SettingsUI/IlvControls.swift",
+           "submodules/SettingsUI/Sources/Ilv/IlvControls.swift")
 
     f = "submodules/SettingsUI/Sources/Privacy and Security/PrivacyAndSecurityController.swift"
     t.edit("pas-argument", f,
@@ -1107,6 +1109,31 @@ def spy_features(t: Tree):
            "                    let original = tabBarItem.title ?? \" \"\n"
            "                    return (UserDefaults.standard.dictionary(forKey: \"ilvtg.tabs.titles\") as? [String: String])?[original] ?? original\n"
            "                }()\n")
+
+    # Tapping the "Chats" title no longer locks the app; "Lock the app" is in the menu of a long
+    # press on the Chats tab instead.
+    t.edit("lock-title-tap", "submodules/TelegramUI/Components/ChatListHeaderComponent/Sources/ChatListNavigationBar.swift",
+           "                toggleIsLocked: { [weak self] in\n"
+           "                    guard let self, let component = self.component else {\n"
+           "                        return\n"
+           "                    }\n"
+           "                    component.context.sharedContext.appLockContext.lock()\n"
+           "                },\n",
+           "                toggleIsLocked: {\n"
+           "                    // ilvtg: locking is in the long-press menu of the Chats tab.\n"
+           "                },\n")
+    t.edit("lock-tab-menu", "submodules/ChatListUI/Sources/ChatListController.swift",
+           "            var items: [ContextMenuItem] = []\n"
+           "            items.append(.action(ContextMenuActionItem(text: hasFolders ? strongSelf.presentationData.strings.ChatList_EditFolders",
+           "            var items: [ContextMenuItem] = []\n"
+           "            items.append(.action(ContextMenuActionItem(text: (Locale.preferredLanguages.first ?? \"\").hasPrefix(\"ru\") ? \"Заблокировать приложение\" : \"Lock the app\", icon: { theme in\n"
+           "                return generateTintedImage(image: UIImage(bundleImageName: \"Chat/Context Menu/EyeLocked\"), color: theme.contextMenu.primaryColor)\n"
+           "            }, action: { c, _ in\n"
+           "                c?.dismiss(completion: {\n"
+           "                    self?.context.sharedContext.appLockContext.lock()\n"
+           "                })\n"
+           "            })))\n"
+           "            items.append(.action(ContextMenuActionItem(text: hasFolders ? strongSelf.presentationData.strings.ChatList_EditFolders")
 
     # Reading in ghost mode: the read mark set on this device survives the server's read state.
     t.edit("ghost-read-floor-record", CORE + "State/SynchronizePeerReadState.swift",

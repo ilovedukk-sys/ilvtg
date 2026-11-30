@@ -583,6 +583,41 @@ public enum IlvAppearance {
         }
     }
 
+    /// Accent colors offered in Settings → ilvtg → Appearance: id, day color, night color.
+    public static let accentPresets: [(String, UInt32, UInt32)] = [
+        ("blue", 0x007aff, 0x3e88f7),
+        ("cherry", 0xb3133d, 0xe0446a),
+        ("pink", 0xd6336c, 0xf06595),
+        ("purple", 0x7048e8, 0x9775fa),
+        ("orange", 0xe8590c, 0xff922b),
+        ("green", 0x2b8a3e, 0x51cf66),
+        ("teal", 0x0b7285, 0x22b8cf),
+        ("red", 0xc92a2a, 0xff6b6b)
+    ]
+
+    /// The chosen accent preset. Cherry unless the user picked another one (or turned the old
+    /// "cherry accent" switch off, which means Telegram's blue).
+    public static var accentId: String {
+        get {
+            if let value = IlvStore.shared.string(forKey: "ilvtg.accent") {
+                return value
+            }
+            return IlvPrivacy.isEnabled(.cherryAccent) ? "cherry" : "blue"
+        }
+        set {
+            IlvStore.shared.set(newValue, forKey: "ilvtg.accent")
+        }
+    }
+
+    /// Day and night colors of the chosen accent; nil for Telegram's own blue.
+    public static var accentColors: (UInt32, UInt32)? {
+        let id = accentId
+        guard id != "blue", let preset = accentPresets.first(where: { $0.0 == id }) else {
+            return nil
+        }
+        return (preset.1, preset.2)
+    }
+
     /// Opacity of message bubbles, 1.0 = opaque.
     public static var bubbleAlpha: Double {
         get {

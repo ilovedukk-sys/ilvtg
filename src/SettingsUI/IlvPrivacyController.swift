@@ -115,9 +115,9 @@ public struct IlvStrings {
         case .appearance:
             return t("Оформление", "Customization")
         case .security:
-            return t("Безопасность", "Security")
+            return t("Безопасность и призрак", "Security & Ghost")
         case .tools:
-            return t("Инструменты", "Tools")
+            return t("Другое", "Other")
         case .battery:
             return t("Батарея", "Battery")
         case .chats:
@@ -159,8 +159,8 @@ public struct IlvStrings {
     var appearanceHeader: String { return t("ОФОРМЛЕНИЕ", "APPEARANCE") }
     var appearanceFooter: String {
         return t(
-            "Вишнёвый цвет заменяет стандартный синий во встроенных темах; изменение применяется после перезапуска приложения. Прозрачность применяется к пузырям сообщений после повторного открытия чата.",
-            "Cherry replaces the default blue in the built-in themes; takes effect after restarting the app. Transparency applies to message bubbles after reopening a chat."
+            "Прозрачность применяется к пузырям сообщений после повторного открытия чата.",
+            "Transparency applies to message bubbles after reopening a chat."
         )
     }
     var bubbleAlphaHeader: String { return t("ПРОЗРАЧНОСТЬ СООБЩЕНИЙ", "MESSAGE TRANSPARENCY") }
@@ -423,9 +423,15 @@ private final class IlvPrivacyControllerArguments {
     let openURL: (String) -> Void
     let unlockChat: (Int64) -> Void
     let remove: (IlvRemovable) -> Void
+    let context: AccountContext
+    let slide: (IlvSlider, Double) -> Void
+    let pickAccent: (String) -> Void
 
-    init(toggle: @escaping (IlvPrivacyOption, Bool) -> Void, setGhostMode: @escaping (Bool) -> Void, setFlag: @escaping (IlvFlag, Bool) -> Void, choose: @escaping (IlvChoice) -> Void, perform: @escaping (IlvPrivacyAction) -> Void, openPage: @escaping (IlvPage) -> Void, openURL: @escaping (String) -> Void, unlockChat: @escaping (Int64) -> Void, remove: @escaping (IlvRemovable) -> Void) {
+    init(toggle: @escaping (IlvPrivacyOption, Bool) -> Void, setGhostMode: @escaping (Bool) -> Void, setFlag: @escaping (IlvFlag, Bool) -> Void, choose: @escaping (IlvChoice) -> Void, perform: @escaping (IlvPrivacyAction) -> Void, openPage: @escaping (IlvPage) -> Void, openURL: @escaping (String) -> Void, unlockChat: @escaping (Int64) -> Void, remove: @escaping (IlvRemovable) -> Void, context: AccountContext, slide: @escaping (IlvSlider, Double) -> Void, pickAccent: @escaping (String) -> Void) {
         self.remove = remove
+        self.context = context
+        self.slide = slide
+        self.pickAccent = pickAccent
         self.toggle = toggle
         self.setGhostMode = setGhostMode
         self.setFlag = setFlag
@@ -449,7 +455,7 @@ public enum IlvPage: Equatable {
     case battery
     case chats
 
-    static let categories: [IlvPage] = [.ghost, .messages, .chats, .media, .appearance, .battery, .security, .tools]
+    static let categories: [IlvPage] = [.security, .messages, .chats, .appearance, .tools]
 
     /// SF Symbol of the category row (the ghost page draws its own glyph).
     var symbol: String {
@@ -465,7 +471,7 @@ public enum IlvPage: Equatable {
         case .security:
             return "lock.shield"
         case .tools:
-            return "wrench.and.screwdriver"
+            return "ellipsis.circle"
         case .battery:
             return "battery.75percent"
         case .chats:
@@ -551,6 +557,8 @@ private enum IlvPrivacySection: Int32 {
     case filterWords
     case filterUsers
     case chatTools
+    case preview
+    case accent
 }
 
 private enum IlvPrivacyAction: Equatable {
@@ -599,6 +607,11 @@ private enum IlvChoice: Equatable {
     case tabOrder(String)
 }
 
+private enum IlvSlider: Equatable {
+    case bubbleAlpha
+    case deletedAlpha
+}
+
 private enum IlvRemovable: Equatable {
     case filterWord(String)
     case filterUser(Int64)
@@ -610,6 +623,9 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
     case link(Int32, String, String, String)
     case lockedChat(Int32, Int64, String)
     case removable(Int32, IlvPrivacySection, IlvRemovable, String)
+    case preview(Int32, Double, String)
+    case slider(Int32, IlvPrivacySection, IlvSlider, String, Double)
+    case colors(Int32, String)
     case header(Int32, IlvPrivacySection, String)
     case ghostMaster(Int32, String, Bool)
     case toggle(Int32, IlvPrivacySection, IlvPrivacyOption, String, Bool)
@@ -631,6 +647,12 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
             return IlvPrivacySection.lockedChats.rawValue
         case let .removable(_, section, _, _):
             return section.rawValue
+        case .preview:
+            return IlvPrivacySection.preview.rawValue
+        case let .slider(_, section, _, _, _):
+            return section.rawValue
+        case .colors:
+            return IlvPrivacySection.accent.rawValue
         case let .header(_, section, _):
             return section.rawValue
         case .ghostMaster:
@@ -661,6 +683,12 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
         case let .lockedChat(id, _, _):
             return id
         case let .removable(id, _, _, _):
+            return id
+        case let .preview(id, _, _):
+            return id
+        case let .slider(id, _, _, _, _):
+            return id
+        case let .colors(id, _):
             return id
         case let .header(id, _, _):
             return id
@@ -697,6 +725,24 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
             }
         case let .lockedChat(lhsId, lhsPeerId, lhsTitle):
             if case let .lockedChat(rhsId, rhsPeerId, rhsTitle) = rhs, lhsId == rhsId, lhsPeerId == rhsPeerId, lhsTitle == rhsTitle {
+                return true
+            } else {
+                return false
+            }
+        case let .preview(lhsId, lhsAlpha, lhsAccent):
+            if case let .preview(rhsId, rhsAlpha, rhsAccent) = rhs, lhsId == rhsId, lhsAlpha == rhsAlpha, lhsAccent == rhsAccent {
+                return true
+            } else {
+                return false
+            }
+        case let .slider(lhsId, lhsSection, lhsSlider, lhsTitle, lhsValue):
+            if case let .slider(rhsId, rhsSection, rhsSlider, rhsTitle, rhsValue) = rhs, lhsId == rhsId, lhsSection == rhsSection, lhsSlider == rhsSlider, lhsTitle == rhsTitle, lhsValue == rhsValue {
+                return true
+            } else {
+                return false
+            }
+        case let .colors(lhsId, lhsSelected):
+            if case let .colors(rhsId, rhsSelected) = rhs, lhsId == rhsId, lhsSelected == rhsSelected {
                 return true
             } else {
                 return false
@@ -785,6 +831,25 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: IlvStrings().unlockLabel, labelStyle: .coloredText(presentationData.theme.list.itemDestructiveColor), sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 arguments.unlockChat(peerId)
             })
+        case .preview:
+            let fullPresentationData = arguments.context.sharedContext.currentPresentationData.with { $0 }
+            let strings = IlvStrings()
+            let messages = [
+                ChatPreviewMessageItem(outgoing: false, reply: (fullPresentationData.strings.Appearance_PreviewReplyAuthor, fullPresentationData.strings.Appearance_PreviewReplyText), text: strings.t("Сообщения в ilvtg выглядят так", "This is how messages look in ilvtg"), nameColor: .preset(.blue), backgroundEmojiId: nil),
+                ChatPreviewMessageItem(outgoing: true, reply: nil, text: strings.t("Прозрачность и цвет видны сразу 🍒", "Transparency and color show right away 🍒"), nameColor: .preset(.blue), backgroundEmojiId: nil)
+            ]
+            return ThemeSettingsChatPreviewItem(context: arguments.context, systemStyle: .glass, theme: fullPresentationData.theme, componentTheme: fullPresentationData.theme, strings: fullPresentationData.strings, sectionId: self.section, fontSize: fullPresentationData.chatFontSize, chatBubbleCorners: fullPresentationData.chatBubbleCorners, wallpaper: fullPresentationData.chatWallpaper, dateTimeFormat: fullPresentationData.dateTimeFormat, nameDisplayOrder: fullPresentationData.nameDisplayOrder, messageItems: messages)
+        case let .slider(_, _, slider, title, value):
+            return IlvSliderItem(presentationData: presentationData, title: title, value: value, minValue: 0.2, maxValue: 1.0, valueText: { value in
+                return "\(Int((value * 100.0).rounded()))%"
+            }, sectionId: self.section, updated: { value in
+                arguments.slide(slider, value)
+            })
+        case let .colors(_, selected):
+            let options = IlvAppearance.accentPresets.map { IlvColorOption(id: $0.0, color: UIColor(rgb: presentationData.theme.overallDarkAppearance ? $0.2 : $0.1)) }
+            return IlvColorRowItem(presentationData: presentationData, options: options, selected: selected, sectionId: self.section, select: { id in
+                arguments.pickAccent(id)
+            })
         case let .removable(_, _, value, title):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: IlvStrings().removeLabel, labelStyle: .coloredText(presentationData.theme.list.itemDestructiveColor), sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
                 arguments.remove(value)
@@ -837,6 +902,7 @@ private struct IlvPrivacyState: Equatable {
     var filterWords: [String]
     var filterUserIds: [Int64]
     var tabOrder: String
+    var accentId: String
 
     static func current() -> IlvPrivacyState {
         var values: [IlvPrivacyOption: Bool] = [:]
@@ -844,7 +910,7 @@ private struct IlvPrivacyState: Equatable {
             values[option] = IlvPrivacy.isEnabled(option)
         }
         let coordinate = IlvLocationEmulation.coordinate
-        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount, deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideContactsTab: IlvTabs.hideContacts, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order)
+        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount, deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideContactsTab: IlvTabs.hideContacts, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order, accentId: IlvAppearance.accentId)
     }
 
     func value(_ option: IlvPrivacyOption) -> Bool {
@@ -857,11 +923,13 @@ private func ilvPage(of section: IlvPrivacySection) -> IlvPage {
     case .hero, .categories, .links:
         return .root
     case .ghost:
-        return .ghost
+        return .security
+    case .preview, .accent:
+        return .appearance
     case .messages, .content:
         return .messages
     case .voice, .media:
-        return .media
+        return .chats
     case .appearance, .bubbleAlpha, .tabs:
         return .appearance
     case .duress, .network, .calls, .lockedChats:
@@ -869,7 +937,7 @@ private func ilvPage(of section: IlvPrivacySection) -> IlvPage {
     case .stories, .deletedAlpha:
         return .messages
     case .battery:
-        return .battery
+        return .tools
     case .location, .tools:
         return .tools
     case .privacyTools:
@@ -890,8 +958,8 @@ private func ilvRootEntries(state: IlvPrivacyState) -> [IlvPrivacyEntry] {
     var id: Int32 = 2
     for page in IlvPage.categories {
         var label = ""
-        if page == .ghost {
-            label = IlvPrivacyOption.ghostOptions.contains(where: { state.value($0) }) ? strings.on : strings.off
+        if page == .security {
+            label = strings.t("Призрак: ", "Ghost: ") + (IlvPrivacyOption.ghostOptions.contains(where: { state.value($0) }) ? strings.on : strings.off)
         }
         entries.append(.category(id, page, strings.pageTitle(page), label))
         id += 1
@@ -952,11 +1020,7 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.footer(179, .spyExtras, strings.spyExtrasFooter))
 
     entries.append(.header(140, .deletedAlpha, strings.deletedAlphaHeader))
-    var deletedAlphaId: Int32 = 141
-    for value in IlvAppearance.deletedMessageAlphaPresets {
-        entries.append(.choice(deletedAlphaId, .deletedAlpha, .deletedAlpha(value), strings.bubbleAlpha(value), abs(state.deletedAlpha - value) < 0.001))
-        deletedAlphaId += 1
-    }
+    entries.append(.slider(141, .deletedAlpha, .deletedAlpha, strings.t("Непрозрачность", "Opacity"), state.deletedAlpha))
     entries.append(.footer(159, .deletedAlpha, strings.deletedAlphaFooter))
 
     entries.append(.header(80, .content, strings.contentHeader))
@@ -964,19 +1028,23 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.toggle(82, .content, .hideScreenshots, strings.label(.hideScreenshots), state.value(.hideScreenshots)))
     entries.append(.footer(99, .content, strings.contentFooter))
 
-    entries.append(.header(40, .voice, strings.voiceHeader))
-    id = 41
+    entries.append(.header(1000, .voice, strings.voiceHeader))
+    id = 1001
     for preset in IlvVoicePreset.allCases {
         entries.append(.choice(id, .voice, .voice(preset), strings.label(preset), state.voicePreset == preset))
         id += 1
     }
 
-    entries.append(.header(60, .media, strings.mediaHeader))
-    entries.append(.toggle(61, .media, .blurFacesInVideoMessages, strings.label(.blurFacesInVideoMessages), state.value(.blurFacesInVideoMessages)))
-    entries.append(.footer(79, .media, strings.mediaFooter))
+    entries.append(.header(1040, .media, strings.mediaHeader))
+    entries.append(.toggle(1041, .media, .blurFacesInVideoMessages, strings.label(.blurFacesInVideoMessages), state.value(.blurFacesInVideoMessages)))
+    entries.append(.footer(1079, .media, strings.mediaFooter))
+
+    entries.append(.preview(40, state.bubbleAlpha, state.accentId))
+    entries.append(.header(50, .accent, strings.t("АКЦЕНТНЫЙ ЦВЕТ", "ACCENT COLOR")))
+    entries.append(.colors(51, state.accentId))
+    entries.append(.footer(59, .accent, strings.t("Цвет кнопок, ссылок и ваших сообщений во встроенных темах. Если в Telegram выбран свой цвет темы, он остаётся. Если цвет не сменился сразу, перезапустите приложение.", "The color of buttons, links and your messages in the built-in themes. A color you picked in Telegram's own theme settings stays. If it doesn't change right away, restart the app.")))
 
     entries.append(.header(200, .appearance, strings.appearanceHeader))
-    entries.append(.toggle(201, .appearance, .cherryAccent, strings.label(.cherryAccent), state.value(.cherryAccent)))
     entries.append(.toggle(202, .appearance, .streamerMode, strings.label(.streamerMode), state.value(.streamerMode)))
     entries.append(.toggle(207, .appearance, .streamerWhileRecording, strings.label(.streamerWhileRecording), state.value(.streamerWhileRecording)))
     entries.append(.toggle(203, .appearance, .showPeerId, strings.label(.showPeerId), state.value(.showPeerId)))
@@ -986,11 +1054,7 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.footer(219, .appearance, strings.appearanceFooter + "\n\n" + strings.streamerFooter))
 
     entries.append(.header(220, .bubbleAlpha, strings.bubbleAlphaHeader))
-    id = 221
-    for value in IlvAppearance.bubbleAlphaPresets {
-        entries.append(.choice(id, .bubbleAlpha, .bubbleAlpha(value), strings.bubbleAlpha(value), abs(state.bubbleAlpha - value) < 0.001))
-        id += 1
-    }
+    entries.append(.slider(221, .bubbleAlpha, .bubbleAlpha, strings.t("Непрозрачность", "Opacity"), state.bubbleAlpha))
 
     entries.append(.header(240, .tabs, strings.tabsHeader))
     entries.append(.flag(241, .tabs, .showContactsTab, strings.showContactsTab, !state.hideContactsTab))
@@ -1333,6 +1397,20 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
             IlvFilter.setHidden(userId: EnginePeer.Id(userId), false)
         }
         refresh()
+    }, context: context, slide: { slider, value in
+        let rounded = (value * 20.0).rounded() / 20.0
+        switch slider {
+        case .bubbleAlpha:
+            IlvAppearance.bubbleAlpha = rounded
+        case .deletedAlpha:
+            IlvAppearance.deletedMessageAlpha = rounded
+        }
+        refresh()
+    }, pickAccent: { id in
+        IlvAppearance.accentId = id
+        refresh()
+        // Makes Telegram rebuild its theme with the new accent.
+        let _ = updatePresentationThemeSettingsInteractively(accountManager: accountManager, { $0 }).start()
     })
 
     let lockedChats: Signal<[(Int64, String)], NoError> = statePromise.get()
