@@ -21,9 +21,9 @@ func ilvAccentColor(_ accentColor: UIColor?, reference: PresentationBuiltinTheme
         return accentColor
     }
     switch reference {
-    case .night, .nightAccent:
+    case .night, .nightAccent, .neutralNight:
         return UIColor(rgb: colors.1)
-    case .day, .dayClassic:
+    case .day, .dayClassic, .neutral:
         return UIColor(rgb: colors.0)
     }
 }
