@@ -313,6 +313,44 @@ public struct IlvStrings {
         }
     }
 
+    func label(_ element: IlvPaletteElement) -> String {
+        switch element {
+        case .accent:
+            return t("Акцент: кнопки и ссылки", "Accent: buttons and links")
+        case .outgoingBubble:
+            return t("Мои сообщения", "My messages")
+        case .outgoingText:
+            return t("Текст моих сообщений", "Text of my messages")
+        case .incomingBubble:
+            return t("Сообщения собеседника", "Their messages")
+        case .incomingText:
+            return t("Текст собеседника", "Text of their messages")
+        case .chatBackground:
+            return t("Фон чата", "Chat background")
+        case .chatBackgroundGradient:
+            return t("Фон чата: второй цвет", "Chat background: second color")
+        case .listBackground:
+            return t("Фон настроек и списков", "Settings and list background")
+        case .chatTitles:
+            return t("Названия чатов", "Chat names")
+        }
+    }
+    var palettePresetsHeader: String { return t("ГОТОВЫЕ ПАЛИТРЫ", "READY-MADE PALETTES") }
+    var paletteOwnHeader: String { return t("СВОИ ЦВЕТА", "YOUR COLORS") }
+    var paletteAsTheme: String { return t("как в теме", "theme") }
+    var paletteUseTheme: String { return t("Как в теме", "Use the theme's color") }
+    var palettePerAccount: String { return t("Свои цвета у каждого аккаунта", "Separate colors per account") }
+    var paletteReset: String { return t("Вернуть цвета темы", "Back to theme colors") }
+    var palettePick: String { return t("Выбрать цвет…", "Pick a color…") }
+    var paletteHex: String { return t("Ввести HEX…", "Enter HEX…") }
+    var paletteHexWrong: String { return t("Это не цвет. Нужно, например, #E0446A.", "That's not a color. Use something like #E0446A.") }
+    var paletteFooter: String {
+        return t(
+            "Цвета ложатся поверх любой темы Telegram и меняются сразу. Палитра заменяет все цвета, а строка в «Своих цветах» — один: нажмите на неё, чтобы выбрать цвет пипеткой, палитрой или ввести HEX, или вернуть цвет темы. Второй цвет фона делает градиент. Тёмные палитры лучше смотрятся с ночной темой. Если «Свои цвета у каждого аккаунта» включено, у каждого аккаунта своя палитра. Всё хранится только на этом телефоне.",
+            "The colors go over any Telegram theme and apply at once. A palette replaces all colors, a row under \"Your colors\" changes one: tap it to pick a color with the eyedropper or the color picker, enter HEX, or go back to the theme's color. A second background color makes a gradient. Dark palettes look best with the night theme. With \"Separate colors per account\" every account has its own palette. Everything stays on this phone."
+        )
+    }
+
     var ghostScopeHeader: String { return t("ГДЕ РАБОТАЕТ", "WHERE IT WORKS") }
     var ghostScopeFooter: String {
         return t(
@@ -504,6 +542,8 @@ private extension IlvStrings {
             return t("Заблокированные чаты", "Locked Chats")
         case .calls:
             return t("Звонки", "Calls")
+        case .colors:
+            return t("Свои цвета", "Own Colors")
         case .interface:
             return t("Интерфейс", "Interface")
         case .bubbles:
@@ -550,6 +590,8 @@ private extension IlvStrings {
             return t("Face ID на отдельные чаты", "Face ID for single chats")
         case .calls:
             return t("Подтверждение звонка", "Call confirmation")
+        case .colors:
+            return t("Палитры, сообщения, фон", "Palettes, messages, background")
         case .interface:
             return t("Старый дизайн, стример, ID", "Classic design, streamer, IDs")
         case .bubbles:
@@ -592,6 +634,7 @@ private final class IlvPrivacyControllerArguments {
     let context: AccountContext
     let slide: (IlvSlider, Double) -> Void
     let pickAccent: (String) -> Void
+    var paint: (IlvPaint) -> Void = { _ in }
 
     init(toggle: @escaping (IlvPrivacyOption, Bool) -> Void, setGhostMode: @escaping (Bool) -> Void, setFlag: @escaping (IlvFlag, Bool) -> Void, choose: @escaping (IlvChoice) -> Void, perform: @escaping (IlvPrivacyAction) -> Void, openPage: @escaping (IlvPage) -> Void, openURL: @escaping (String) -> Void, unlockChat: @escaping (Int64) -> Void, remove: @escaping (IlvRemovable) -> Void, context: AccountContext, slide: @escaping (IlvSlider, Double) -> Void, pickAccent: @escaping (String) -> Void) {
         self.remove = remove
@@ -634,6 +677,7 @@ private enum IlvSubpage: Int, CaseIterable {
     case passcode
     case lockedChats
     case calls
+    case colors
     case interface
     case bubbles
     case tabs
@@ -650,7 +694,7 @@ private enum IlvSubpage: Int, CaseIterable {
             return .messages
         case .passcode, .lockedChats, .calls:
             return .security
-        case .interface, .bubbles, .tabs:
+        case .colors, .interface, .bubbles, .tabs:
             return .appearance
         case .location, .battery, .export, .developer:
             return .other
@@ -685,6 +729,8 @@ private enum IlvSubpage: Int, CaseIterable {
             return [.lockedChats]
         case .calls:
             return [.calls]
+        case .colors:
+            return [.palettePresets, .paletteOwn, .paletteMore]
         case .interface:
             return [.appearance]
         case .bubbles:
@@ -730,6 +776,8 @@ private enum IlvSubpage: Int, CaseIterable {
             return IlvIcon(symbol: "lock.fill", color: 0x007AFF)
         case .calls:
             return IlvIcon(symbol: "phone.fill", color: 0x34C759)
+        case .colors:
+            return IlvIcon(symbol: "paintpalette.fill", color: 0xFF2D55)
         case .interface:
             return IlvIcon(symbol: "square.grid.2x2.fill", color: 0xAF52DE)
         case .bubbles:
@@ -867,6 +915,15 @@ private enum IlvPrivacySection: Int32 {
     case ghostScope
     case ghostActivity
     case ghostExtras
+    case palettePresets
+    case paletteOwn
+    case paletteMore
+}
+
+/// A row of the "Own colors" page: a ready-made palette or one color.
+private enum IlvPaint: Equatable {
+    case preset(String)
+    case element(IlvPaletteElement)
 }
 
 private enum IlvPrivacyAction: Equatable {
@@ -890,10 +947,11 @@ private enum IlvPrivacyAction: Equatable {
     case renameTabs
     case addGhostFolder
     case readAllLocally
+    case resetPalette
 
     var isDestructive: Bool {
         switch self {
-        case .resetChats, .clearDeletedMarks, .clearDuress, .clearEditHistory:
+        case .resetChats, .clearDeletedMarks, .clearDuress, .clearEditHistory, .resetPalette:
             return true
         case .exportChat, .disableLocation, .setDuress, .applyBatterySaving, .openEnergySettings, .lockChat, .openJournal, .addFilterWord, .openAppIcons, .openHiddenChats, .openTracking, .openTemplates, .openTextSize, .renameTabs, .addGhostFolder, .readAllLocally:
             return false
@@ -905,6 +963,7 @@ private enum IlvPrivacyAction: Equatable {
 private enum IlvFlag: Equatable {
     case showCallsTab
     case showTabTitles
+    case palettePerAccount
 }
 
 /// One-of-many rows.
@@ -945,9 +1004,12 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
     case info(Int32, IlvPrivacySection, String)
     case action(Int32, IlvPrivacySection, IlvPrivacyAction, String)
     case footer(Int32, IlvPrivacySection, String)
+    case paint(Int32, IlvPrivacySection, IlvPaint, [UInt32], String, String)
 
     var section: ItemListSectionId {
         switch self {
+        case let .paint(_, section, _, _, _, _):
+            return section.rawValue
         case .hero:
             return IlvPrivacySection.hero.rawValue
         case let .row(_, section, _, _, _, _):
@@ -985,6 +1047,8 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
 
     var stableId: Int32 {
         switch self {
+        case let .paint(id, _, _, _, _, _):
+            return id
         case let .hero(id, _, _):
             return id
         case let .row(id, _, _, _, _, _):
@@ -1022,6 +1086,12 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
 
     static func ==(lhs: IlvPrivacyEntry, rhs: IlvPrivacyEntry) -> Bool {
         switch lhs {
+        case let .paint(lhsId, lhsSection, lhsPaint, lhsColors, lhsTitle, lhsLabel):
+            if case let .paint(rhsId, rhsSection, rhsPaint, rhsColors, rhsTitle, rhsLabel) = rhs, lhsId == rhsId, lhsSection == rhsSection, lhsPaint == rhsPaint, lhsColors == rhsColors, lhsTitle == rhsTitle, lhsLabel == rhsLabel {
+                return true
+            } else {
+                return false
+            }
         case let .hero(lhsId, lhsTitle, lhsSubtitle):
             if case let .hero(rhsId, rhsTitle, rhsSubtitle) = rhs, lhsId == rhsId, lhsTitle == rhsTitle, lhsSubtitle == rhsSubtitle {
                 return true
@@ -1128,6 +1198,10 @@ private enum IlvPrivacyEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! IlvPrivacyControllerArguments
         switch self {
+        case let .paint(_, _, paint, colors, title, label):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: ilvSwatchImage(colors, border: presentationData.theme.list.itemBlocksSeparatorColor), title: title, label: label, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {
+                arguments.paint(paint)
+            })
         case let .hero(_, title, subtitle):
             return IlvSettingsHeroItem(presentationData: presentationData, title: title, subtitle: subtitle, sectionId: self.section)
         case let .row(_, _, page, icon, title, label):
@@ -1211,6 +1285,9 @@ private struct IlvPrivacyState: Equatable {
     var accentId: String
     var shownActivities: [String]
     var ghostFolderIds: [Int32]
+    var palette: [String: UInt32]
+    var palettePerAccount: Bool
+    var palettePreset: String?
 
     static func current() -> IlvPrivacyState {
         var values: [IlvPrivacyOption: Bool] = [:]
@@ -1218,7 +1295,7 @@ private struct IlvPrivacyState: Equatable {
             values[option] = IlvPrivacy.isEnabled(option)
         }
         let coordinate = IlvLocationEmulation.coordinate
-        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount(), deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order, accentId: IlvAppearance.accentId, shownActivities: IlvActivityFilter.shownKinds().map { $0.rawValue }.sorted(), ghostFolderIds: IlvGhostFolders.folderIds())
+        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount(), deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order, accentId: IlvAppearance.accentId, shownActivities: IlvActivityFilter.shownKinds().map { $0.rawValue }.sorted(), ghostFolderIds: IlvGhostFolders.folderIds(), palette: ilvCurrentPalette(), palettePerAccount: IlvPalette.isPerAccount, palettePreset: IlvPalette.currentPresetId)
     }
 
     func value(_ option: IlvPrivacyOption) -> Bool {
@@ -1285,7 +1362,7 @@ private func ilvCategoryEntries(state: IlvPrivacyState, category: IlvCategory) -
     if category == .appearance {
         entries.append(.header(2, .accent, strings.t("АКЦЕНТНЫЙ ЦВЕТ", "ACCENT COLOR")))
         entries.append(.colors(3, state.accentId))
-        entries.append(.footer(4, .accent, strings.t("Цвет кнопок, ссылок и ваших сообщений во встроенных темах. Если в Telegram выбран свой цвет темы, он остаётся. Если цвет не сменился сразу, перезапустите приложение.", "The color of buttons, links and your messages in the built-in themes. A color you picked in Telegram's own theme settings stays. If it doesn't change right away, restart the app.")))
+        entries.append(.footer(4, .accent, strings.t("Цвет кнопок, ссылок и ваших сообщений во встроенных темах. Если в Telegram выбран свой цвет темы, он остаётся. Если цвет не сменился сразу, перезапустите приложение. Палитры и цвет каждого элемента — в «Своих цветах» ниже; акцент оттуда важнее этого.", "The color of buttons, links and your messages in the built-in themes. A color you picked in Telegram's own theme settings stays. If it doesn't change right away, restart the app. Palettes and the color of each element are under \"Own Colors\" below; an accent set there wins over this one.")))
     }
     var id: Int32 = 10
     for subpage in category.subpages {
@@ -1331,6 +1408,26 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
 
     // The ids of the ghost page's other sections sort after the ghost section (the page shows
     // only ghost sections).
+    entries.append(.header(2200, .palettePresets, strings.palettePresetsHeader))
+    var presetId: Int32 = 2201
+    for preset in IlvPalette.presets {
+        let swatch = [preset.colors[.accent], preset.colors[.outgoingBubble], preset.colors[.chatBackground]].compactMap { $0 }
+        entries.append(.paint(presetId, .palettePresets, .preset(preset.id), swatch, strings.t(preset.titleRu, preset.titleEn), state.palettePreset == preset.id ? "✓" : ""))
+        presetId += 1
+    }
+    entries.append(.header(2300, .paletteOwn, strings.paletteOwnHeader))
+    var elementId: Int32 = 2301
+    for element in IlvPaletteElement.allCases {
+        let value = state.palette[element.rawValue]
+        entries.append(.paint(elementId, .paletteOwn, .element(element), value.map { [$0] } ?? [], strings.label(element), value.map { IlvPalette.hexString($0) } ?? strings.paletteAsTheme))
+        elementId += 1
+    }
+    entries.append(.flag(2350, .paletteMore, .palettePerAccount, strings.palettePerAccount, state.palettePerAccount))
+    if !state.palette.isEmpty {
+        entries.append(.action(2351, .paletteMore, .resetPalette, strings.paletteReset))
+    }
+    entries.append(.footer(2399, .paletteMore, strings.paletteFooter))
+
     entries.append(.header(2000, .ghostScope, strings.ghostScopeHeader))
     entries.append(.toggle(2001, .ghostScope, .ghostInPrivateChats, strings.label(.ghostInPrivateChats), state.value(.ghostInPrivateChats)))
     entries.append(.toggle(2002, .ghostScope, .ghostInGroups, strings.label(.ghostInGroups), state.value(.ghostInGroups)))
@@ -1608,6 +1705,129 @@ private func ilvPresentTabRename(context: AccountContext) {
     context.sharedContext.applicationBindings.presentNativeController(sheet)
 }
 
+// MARK: - Own colors
+
+private func ilvCurrentPalette() -> [String: UInt32] {
+    var result: [String: UInt32] = [:]
+    for element in IlvPaletteElement.allCases {
+        if let value = IlvPalette.color(element) {
+            result[element.rawValue] = value
+        }
+    }
+    return result
+}
+
+/// The icon of a palette row: a circle split into the given colors; an empty ring for "as in the theme".
+private func ilvSwatchImage(_ colors: [UInt32], border: UIColor) -> UIImage {
+    let size = CGSize(width: 30.0, height: 30.0)
+    return UIGraphicsImageRenderer(size: size).image { renderer in
+        let context = renderer.cgContext
+        let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1.0, dy: 1.0)
+        let circle = UIBezierPath(ovalIn: rect)
+        if colors.isEmpty {
+            border.setStroke()
+            circle.lineWidth = 1.5
+            let dashes: [CGFloat] = [3.0, 3.0]
+            circle.setLineDash(dashes, count: dashes.count, phase: 0.0)
+            circle.stroke()
+            return
+        }
+        context.saveGState()
+        circle.addClip()
+        let sliceWidth = rect.width / CGFloat(colors.count)
+        for (index, color) in colors.enumerated() {
+            UIColor(rgb: color).setFill()
+            context.fill(CGRect(x: rect.minX + sliceWidth * CGFloat(index), y: rect.minY, width: sliceWidth + 0.5, height: rect.height))
+        }
+        context.restoreGState()
+        border.setStroke()
+        circle.lineWidth = 1.0
+        circle.stroke()
+    }
+}
+
+/// Keeps the color picker's delegate alive while the picker is on screen.
+private final class IlvColorPickerHandler: NSObject, UIColorPickerViewControllerDelegate {
+    let picked: (UIColor) -> Void
+    static var current: IlvColorPickerHandler?
+
+    init(picked: @escaping (UIColor) -> Void) {
+        self.picked = picked
+    }
+
+    func colorPickerViewController(_ viewController: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) {
+        if !continuously {
+            self.picked(color)
+        }
+    }
+
+    func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
+        self.picked(viewController.selectedColor)
+        IlvColorPickerHandler.current = nil
+    }
+}
+
+/// Pick a color (iOS color picker with eyedropper), type HEX, or go back to the theme's color.
+private func ilvPresentPaletteMenu(context: AccountContext, element: IlvPaletteElement, completion: @escaping () -> Void) {
+    let strings = IlvStrings()
+    let current = IlvPalette.color(element)
+    let sheet = UIAlertController(title: strings.label(element), message: current.map { IlvPalette.hexString($0) }, preferredStyle: .actionSheet)
+    sheet.addAction(UIAlertAction(title: strings.palettePick, style: .default, handler: { _ in
+        let picker = UIColorPickerViewController()
+        picker.supportsAlpha = false
+        picker.title = strings.label(element)
+        if let current = current {
+            picker.selectedColor = UIColor(rgb: current)
+        }
+        let handler = IlvColorPickerHandler(picked: { color in
+            var red: CGFloat = 0.0
+            var green: CGFloat = 0.0
+            var blue: CGFloat = 0.0
+            color.getRed(&red, green: &green, blue: &blue, alpha: nil)
+            // The picker can return colors outside sRGB (Display P3): keep each part in 0...255.
+            let part: (CGFloat) -> UInt32 = { UInt32((min(1.0, max(0.0, $0)) * 255.0).rounded()) }
+            let value = (part(red) << 16) | (part(green) << 8) | part(blue)
+            if IlvPalette.color(element) != value {
+                IlvPalette.setColor(element, value)
+                completion()
+            }
+        })
+        IlvColorPickerHandler.current = handler
+        picker.delegate = handler
+        context.sharedContext.applicationBindings.presentNativeController(picker)
+    }))
+    sheet.addAction(UIAlertAction(title: strings.paletteHex, style: .default, handler: { _ in
+        let alert = UIAlertController(title: strings.label(element), message: nil, preferredStyle: .alert)
+        alert.addTextField(configurationHandler: { field in
+            field.text = current.map { IlvPalette.hexString($0) }
+            field.placeholder = "#E0446A"
+            field.autocorrectionType = .no
+            field.autocapitalizationType = .allCharacters
+        })
+        alert.addAction(UIAlertAction(title: strings.cancel, style: .cancel, handler: nil))
+        alert.addAction(UIAlertAction(title: strings.save, style: .default, handler: { [weak alert] _ in
+            guard let value = IlvPalette.parse(alert?.textFields?.first?.text ?? "") else {
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                context.sharedContext.mainWindow?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: strings.paletteHexWrong, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in
+                    return false
+                }), on: .root, blockInteraction: false, completion: {})
+                return
+            }
+            IlvPalette.setColor(element, value)
+            completion()
+        }))
+        context.sharedContext.applicationBindings.presentNativeController(alert)
+    }))
+    if current != nil {
+        sheet.addAction(UIAlertAction(title: strings.paletteUseTheme, style: .destructive, handler: { _ in
+            IlvPalette.setColor(element, nil)
+            completion()
+        }))
+    }
+    sheet.addAction(UIAlertAction(title: strings.cancel, style: .cancel, handler: nil))
+    context.sharedContext.applicationBindings.presentNativeController(sheet)
+}
+
 /// Asks for a word or phrase to hide.
 private func ilvPresentFilterWordPrompt(context: AccountContext, completion: @escaping () -> Void) {
     let strings = IlvStrings()
@@ -1655,6 +1875,8 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
         switch flag {
         case .showTabTitles:
             IlvTabs.hideTitles = !value
+        case .palettePerAccount:
+            IlvPalette.isPerAccount = value
         case .showCallsTab:
             let _ = updateCallListSettingsInteractively(accountManager: accountManager, { settings in
                 return settings.withUpdatedShowTab(value)
@@ -1755,6 +1977,9 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
                 sheet.addAction(UIAlertAction(title: strings.cancel, style: .cancel, handler: nil))
                 context.sharedContext.applicationBindings.presentNativeController(sheet)
             })
+        case .resetPalette:
+            IlvPalette.reset()
+            refresh()
         case .readAllLocally:
             let _ = (ilvReadAllLocally(account: context.account)
             |> deliverOnMainQueue).start(next: { count in
@@ -1801,6 +2026,20 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
         // Makes Telegram rebuild its theme with the new accent.
         let _ = updatePresentationThemeSettingsInteractively(accountManager: accountManager, { $0 }).start()
     })
+
+    arguments.paint = { paint in
+        switch paint {
+        case let .preset(id):
+            if let preset = IlvPalette.presets.first(where: { $0.id == id }) {
+                IlvPalette.apply(preset)
+            }
+            refresh()
+        case let .element(element):
+            ilvPresentPaletteMenu(context: context, element: element, completion: {
+                refresh()
+            })
+        }
+    }
 
     let lockedChats: Signal<[(Int64, String)], NoError> = statePromise.get()
     |> map { state -> [Int64] in

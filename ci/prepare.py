@@ -170,7 +170,7 @@ def ghost(t: Tree, name: str, relpath: str, method: str, feature: str, peer: str
 
 
 def privacy_layer(t: Tree):
-    for name in ["IlvStore", "IlvPrivacy", "IlvVoice", "IlvChatExport", "IlvAyuFeatures", "IlvTools", "IlvSpy"]:
+    for name in ["IlvStore", "IlvPrivacy", "IlvVoice", "IlvChatExport", "IlvAyuFeatures", "IlvTools", "IlvSpy", "IlvPalette"]:
         t.copy("core-" + name, ROOT / f"src/TelegramCore/{name}.swift", CORE + f"Ilv/{name}.swift")
 
     # Single choke point for telemetry and sponsored content: both request entry points of
@@ -687,6 +687,32 @@ def appearance(t: Tree):
     t.edit("cherry-accent", "submodules/TelegramPresentationData/Sources/MakePresentationTheme.swift",
            "            theme = customizePresentationTheme(defaultTheme, editing: true, accentColor: accentColor, outgoingAccentColor: outgoingAccentColor, backgroundColors: backgroundColors, bubbleColors: bubbleColors, animateBubbleColors: animateBubbleColors, wallpaper: wallpaper, baseColor: baseColor)\n",
            "            theme = customizePresentationTheme(defaultTheme, editing: true, accentColor: ilvAccentColor(accentColor, reference: reference), outgoingAccentColor: outgoingAccentColor, backgroundColors: backgroundColors, bubbleColors: bubbleColors, animateBubbleColors: animateBubbleColors, wallpaper: wallpaper, baseColor: baseColor)\n")
+
+    # Own colors (Settings → ilvtg → Appearance → Colors) over whatever theme is on. The presentation
+    # data is rebuilt when they change, so they show at once.
+    f = "submodules/TelegramPresentationData/Sources/PresentationData.swift"
+    t.edit("palette-updates", f,
+           "    return combineLatest(accountManager.sharedData(keys: [SharedDataKeys.localizationSettings, ApplicationSpecificSharedDataKeys.presentationThemeSettings, ApplicationSpecificSharedDataKeys.contactSynchronizationSettings]), systemUserInterfaceStyle)\n"
+           "    |> mapToSignal { sharedData, systemUserInterfaceStyle -> Signal<PresentationData, NoError> in\n",
+           "    return combineLatest(accountManager.sharedData(keys: [SharedDataKeys.localizationSettings, ApplicationSpecificSharedDataKeys.presentationThemeSettings, ApplicationSpecificSharedDataKeys.contactSynchronizationSettings]), systemUserInterfaceStyle, IlvPalette.updates)\n"
+           "    |> mapToSignal { sharedData, systemUserInterfaceStyle, _ -> Signal<PresentationData, NoError> in\n")
+    t.edit("palette-theme", f,
+           "                        return PresentationData(strings: stringsValue, theme: themeValue, autoNightModeTriggered: autoNightModeTriggered, chatWallpaper: effectiveChatWallpaper,",
+           "                        return PresentationData(strings: stringsValue, theme: ilvPaletteTheme(themeValue), autoNightModeTriggered: autoNightModeTriggered, chatWallpaper: ilvPaletteWallpaper(effectiveChatWallpaper),")
+    t.edit("palette-theme-initial", f,
+           "presentationData: PresentationData(strings: stringsValue, theme: theme, autoNightModeTriggered: autoNightModeTriggered, chatWallpaper: effectiveChatWallpaper,",
+           "presentationData: PresentationData(strings: stringsValue, theme: ilvPaletteTheme(theme), autoNightModeTriggered: autoNightModeTriggered, chatWallpaper: ilvPaletteWallpaper(effectiveChatWallpaper),")
+    # Colors per account: the palette follows the account on screen.
+    t.edit("palette-account", "submodules/TelegramUI/Sources/AppDelegate.swift",
+           "            let sharedApplicationContext = SharedApplicationContext(sharedContext: sharedContext, notificationManager: notificationManager, wakeupManager: wakeupManager)\n",
+           "            let sharedApplicationContext = SharedApplicationContext(sharedContext: sharedContext, notificationManager: notificationManager, wakeupManager: wakeupManager)\n"
+           "            let _ = (sharedContext.activeAccountContexts\n"
+           "            |> map { primary, _, _ -> String? in\n"
+           "                return primary?.account.ilvGhostScope\n"
+           "            }\n"
+           "            |> distinctUntilChanged).start(next: { scope in\n"
+           "                IlvPalette.setActiveAccount(scope)\n"
+           "            })\n")
 
     # Message bubble transparency.
     f = "submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift"
