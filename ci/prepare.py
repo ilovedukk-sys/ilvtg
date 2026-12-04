@@ -797,6 +797,21 @@ def ayu_features(t: Tree):
            "public func updateMessageReactionsInteractively(account: Account, messageIds: [MessageId], reactions: [UpdateMessageReaction], isLarge: Bool, storeAsRecentlyUsed: Bool, add: Bool = false) -> Signal<Never, NoError> {\n"
            "    ilvAfterReaction(account: account, messageIds: messageIds, reactions: reactions)\n")
 
+    # Ghost mode, "read after sending": the chat is read once the server accepted the message or
+    # album (never for a send that failed or is still queued).
+    t.edit("ghost-read-after-send-group", core + "State/PendingMessageManager.swift",
+           "                    if let strongSelf = self {\n"
+           "                        return strongSelf.applySentGroupMessages(postbox: postbox, stateManager: stateManager, messages: messages.map { $0.0 }, result: result)\n",
+           "                    ilvReadAfterSent(postbox: postbox, network: network, stateManager: stateManager, accountPeerId: accountPeerId, messages: messages.map { $0.0 })\n"
+           "                    if let strongSelf = self {\n"
+           "                        return strongSelf.applySentGroupMessages(postbox: postbox, stateManager: stateManager, messages: messages.map { $0.0 }, result: result)\n")
+    t.edit("ghost-read-after-send", core + "State/PendingMessageManager.swift",
+           "                        case let .result(result):\n"
+           "                            return strongSelf.applySentMessage(postbox: postbox, stateManager: stateManager, message: message, content: content, result: result)\n",
+           "                        case let .result(result):\n"
+           "                            ilvReadAfterSent(postbox: postbox, network: network, stateManager: stateManager, accountPeerId: accountPeerId, messages: [message])\n"
+           "                            return strongSelf.applySentMessage(postbox: postbox, stateManager: stateManager, message: message, content: content, result: result)\n")
+
     # Ghost mode: a question before a story from the stories bar is seen by its author.
     t.edit("ghost-story-warning", "submodules/ChatListUI/Sources/ChatListController.swift",
            "    public func openStories(peerId: EnginePeer.Id, completion: @escaping (StoryContainerScreen) -> Void = { _ in }) {\n",

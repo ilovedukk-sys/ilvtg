@@ -25,16 +25,15 @@ private func ilvIsUserScheduled(_ message: EnqueueMessage) -> Bool {
     return false
 }
 
-/// Edit "ghost-sending" runs this in enqueueMessages. In a chat where ghost mode hides reading:
-/// - "send silently" adds the no-sound flag to every message;
-/// - "read after sending" marks the chat read once the messages went out (the server treats the
-///   chat as read anyway when you write in it, so this only stops it looking unread here).
+/// Edit "ghost-sending" runs this in enqueueMessages. In a chat where ghost mode hides reading,
+/// "send silently" adds the no-sound flag to every message. ("Read after sending" waits for the
+/// server to accept the message: `ilvReadAfterSent`.)
 func ilvPrepareGhostMessages(account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)]) -> Signal<[(Bool, EnqueueMessage)], NoError> {
     let scope = account.ilvGhostScope
     if peerId == account.peerId || peerId.namespace == Namespaces.Peer.SecretChat || !IlvGhost.isActive(.readReceipts, peerId: peerId, scope: scope) {
         return .single(messages)
     }
-    if !messages.contains(where: { !ilvIsServiceMessage($0.1) && !ilvIsUserScheduled($0.1) }) {
+    if !IlvPrivacy.isEnabled(.ghostSilentSend, scope: scope) || !messages.contains(where: { !ilvIsServiceMessage($0.1) && !ilvIsUserScheduled($0.1) }) {
         return .single(messages)
     }
     return account.postbox.transaction { transaction -> Bool in
@@ -47,9 +46,6 @@ func ilvPrepareGhostMessages(account: Account, peerId: PeerId, messages: [(Bool,
     |> map { applies -> [(Bool, EnqueueMessage)] in
         if !applies {
             return messages
-        }
-        if IlvPrivacy.isEnabled(.ghostReadAfterSend, scope: scope) {
-            ilvMarkReadSoon(account: account, peerId: peerId)
         }
         if !IlvPrivacy.isEnabled(.ghostSilentSend, scope: scope) {
             return messages
@@ -68,24 +64,37 @@ func ilvPrepareGhostMessages(account: Account, peerId: PeerId, messages: [(Bool,
     }
 }
 
+/// Edit "ghost-read-after-send": PendingMessageManager calls this as soon as the server accepted
+/// a message (or an album), never for one that failed or still waits in the queue. With "read after
+/// sending" on, in a chat where ghost mode hides reading, the chat is read up to its last message:
+/// the sender of what you answered sees it read, as if ghost mode were off for that moment.
+func ilvReadAfterSent(postbox: Postbox, network: Network, stateManager: AccountStateManager, accountPeerId: PeerId, messages: [Message]) {
+    guard let first = messages.first, first.id.peerId != accountPeerId else {
+        return
+    }
+    let peerId = first.id.peerId
+    let scope = network.ilvGhostScope
+    guard IlvPrivacy.isEnabled(.ghostReadAfterSend, scope: scope), IlvGhost.isActive(.readReceipts, peerId: peerId, scope: scope) else {
+        return
+    }
+    // Scheduled messages and quick replies are not "you were here now".
+    if messages.contains(where: { message in
+        return message.id.peerId != peerId || message.attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute || $0 is OutgoingQuickReplyMessageAttribute })
+    }) {
+        return
+    }
+    let _ = ilvReadChatOnServer(postbox: postbox, network: network, stateManager: stateManager, peerId: peerId).start()
+}
+
 /// Edit "ghost-reaction": a reaction in a chat where ghost mode hides reading marks it read.
 func ilvAfterReaction(account: Account, messageIds: [MessageId], reactions: [UpdateMessageReaction]) {
-    guard !reactions.isEmpty, let peerId = messageIds.first?.peerId, peerId != account.peerId, peerId.namespace != Namespaces.Peer.SecretChat else {
+    guard !reactions.isEmpty, let peerId = messageIds.first?.peerId, peerId != account.peerId else {
         return
     }
     let scope = account.ilvGhostScope
     if IlvPrivacy.isEnabled(.ghostReadAfterReaction, scope: scope) && IlvGhost.isActive(.readReceipts, peerId: peerId, scope: scope) {
-        ilvMarkReadSoon(account: account, peerId: peerId)
+        let _ = ilvReadChatOnServer(postbox: account.postbox, network: account.network, stateManager: account.stateManager, peerId: peerId).start()
     }
-}
-
-/// After the message or reaction had a moment to reach the server, so the read mark covers it.
-private func ilvMarkReadSoon(account: Account, peerId: PeerId) {
-    let _ = (Signal<Void, NoError>.single(Void())
-    |> delay(2.0, queue: Queue.concurrentDefaultQueue())
-    |> mapToSignal { _ -> Signal<Bool, NoError> in
-        return ilvMarkChatReadOnServer(account: account, peerId: peerId)
-    }).start()
 }
 
 /// "Read everything here": clears the unread counters on this device without telling anyone. The
@@ -269,34 +278,50 @@ private func ilvLocalCopy(account: Account, source: Message, media: Media, resou
 /// Sends the read receipt for the whole chat now, ghost mode or not. Returns whether the server
 /// accepted it.
 public func ilvMarkChatReadOnServer(account: Account, peerId: PeerId) -> Signal<Bool, NoError> {
-    return account.postbox.transaction { transaction -> (Peer, Int32)? in
-        guard let peer = transaction.getPeer(peerId), let topId = transaction.getTopPeerMessageId(peerId: peerId, namespace: Namespaces.Message.Cloud) else {
+    return ilvReadChatOnServer(postbox: account.postbox, network: account.network, stateManager: account.stateManager, peerId: peerId)
+}
+
+/// The one way ilvtg reads a chat on the server while ghost mode is on (read after sending, after
+/// a reaction, "Mark chat as read"):
+/// - up to the chat's last cloud message, so everything you were shown counts as read;
+/// - straight to the server, past the ghost-mode block, and only this one chat;
+/// - the chat is marked read here only once the server accepted it, so a failure leaves both
+///   sides as they were;
+/// - not for secret chats (reading starts their self-destruct timers), forums and channel direct
+///   messages (they are read per topic) or channels you are not in (they have no read state).
+/// Going online is not a side effect: when ghost mode hides it, the offline status goes out again
+/// after the request (ilvNoteRequest).
+func ilvReadChatOnServer(postbox: Postbox, network: Network, stateManager: AccountStateManager?, peerId: PeerId) -> Signal<Bool, NoError> {
+    guard peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup || peerId.namespace == Namespaces.Peer.CloudChannel else {
+        return .single(false)
+    }
+    return postbox.transaction { transaction -> (Peer, MessageIndex)? in
+        guard let peer = transaction.getPeer(peerId), !peer.isForumOrMonoForum, peerKeepsReadState(peer), let index = transaction.getTopPeerMessageIndex(peerId: peerId, namespace: Namespaces.Message.Cloud) else {
             return nil
         }
-        return (peer, topId.id)
+        return (peer, index)
     }
     |> mapToSignal { value -> Signal<Bool, NoError> in
-        guard let value = value else {
+        guard let (peer, index) = value else {
             return .single(false)
         }
-        let (peer, maxId) = value
+        let receipt: Signal<Bool, NoError>
         if peerId.namespace == Namespaces.Peer.CloudChannel {
             guard let inputChannel = apiInputChannel(peer) else {
                 return .single(false)
             }
-            return account.network.request(Api.functions.channels.readHistory(channel: inputChannel, maxId: maxId))
+            receipt = network.request(Api.functions.channels.readHistory(channel: inputChannel, maxId: index.id.id), automaticFloodWait: false)
             |> map { _ -> Bool in
                 return true
             }
             |> `catch` { _ -> Signal<Bool, NoError> in
                 return .single(false)
             }
-        } else if peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup {
+        } else {
             guard let inputPeer = apiInputPeer(peer) else {
                 return .single(false)
             }
-            let stateManager = account.stateManager
-            return account.network.request(Api.functions.messages.readHistory(peer: inputPeer, maxId: maxId))
+            receipt = network.request(Api.functions.messages.readHistory(peer: inputPeer, maxId: index.id.id), automaticFloodWait: false)
             |> map { result -> Bool in
                 switch result {
                 case let .affectedMessages(affectedMessagesData):
@@ -307,8 +332,17 @@ public func ilvMarkChatReadOnServer(account: Account, peerId: PeerId) -> Signal<
             |> `catch` { _ -> Signal<Bool, NoError> in
                 return .single(false)
             }
-        } else {
-            return .single(false)
+        }
+        return receipt
+        |> mapToSignal { accepted -> Signal<Bool, NoError> in
+            guard accepted, let stateManager = stateManager else {
+                return .single(accepted)
+            }
+            // The server has it now: read here too, the same way opening the chat would.
+            return _internal_applyMaxReadIndexInteractively(postbox: postbox, stateManager: stateManager, index: index)
+            |> map { _ -> Bool in
+                return true
+            }
         }
     }
 }
