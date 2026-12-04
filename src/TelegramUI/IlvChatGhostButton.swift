@@ -53,7 +53,7 @@ func ilvGhostNavigationButton(context: AccountContext, presentationInterfaceStat
         return nil
     }
 
-    let enabled = IlvGhost.isEnabled(for: peerId)
+    let enabled = IlvGhost.isEnabled(for: peerId, scope: context.account.ilvGhostScope)
     let theme = presentationInterfaceState.theme
     if let currentButton = currentButton, let item = currentButton.buttonItem as? IlvGhostBarButtonItem, item.ilvGhostEnabled == enabled, item.ilvTheme === theme {
         return currentButton
@@ -73,7 +73,7 @@ func ilvGhostNavigationButton(context: AccountContext, presentationInterfaceStat
         guard let controller = controller else {
             return
         }
-        let updated = IlvGhost.toggle(peerId)
+        let updated = IlvGhost.toggle(peerId, scope: controller.context.account.ilvGhostScope)
         controller.updateRightNavigationButtons(presentationInterfaceState: controller.presentationInterfaceState, transition: .immediate)
         let presentationData = controller.context.sharedContext.currentPresentationData.with { $0 }
         controller.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: strings.chatGhost(updated), timeout: 2.0, customUndoText: nil), elevatedLayout: false, action: { _ in

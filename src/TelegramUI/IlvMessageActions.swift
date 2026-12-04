@@ -54,7 +54,7 @@ func ilvMessageContextActions(context: AccountContext, message: EngineRawMessage
         })))
     }
 
-    if message.flags.contains(.Incoming), message.id.namespace == Namespaces.Message.Cloud, IlvGhost.isEnabled(for: message.id.peerId) {
+    if message.flags.contains(.Incoming), message.id.namespace == Namespaces.Message.Cloud, IlvGhost.isEnabled(for: message.id.peerId, scope: context.account.ilvGhostScope) {
         items.append(.action(ContextMenuActionItem(text: strings.t("Отметить чат прочитанным", "Mark chat as read"), icon: { theme in
             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Read"), color: theme.actionSheet.primaryTextColor)
         }, action: { _, f in

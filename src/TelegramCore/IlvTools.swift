@@ -463,6 +463,7 @@ public func ilvAccountStarted(account: Account) {
     let disposable = DisposableSet()
     disposable.add(ilvWatchStrangerChats(account: account))
     disposable.add(IlvTracking.start(account: account))
+    disposable.add(IlvGhostFolders.watch(account: account))
     ilvAccountWatchers.lock.lock()
     ilvAccountWatchers.disposables[account.peerId] = disposable
     ilvAccountWatchers.lock.unlock()

@@ -205,8 +205,9 @@ def privacy_layer(t: Tree):
     ghost(t, "ghost-contents-channel", "State/ManagedSynchronizeConsumeMessageContentsOperations.swift", "channels.readMessageContents", read, "peerId")
     ghost(t, "ghost-contents-unseen", "State/ManagedSynchronizeMarkAllUnseenPersonalMessagesOperations.swift", "messages.readMessageContents", read, "peerId")
     ghost(t, "ghost-contents-unseen-channel", "State/ManagedSynchronizeMarkAllUnseenPersonalMessagesOperations.swift", "channels.readMessageContents", read, "peerId")
-    ghost(t, "ghost-typing", "State/ManagedLocalInputActivities.swift", "messages.setTyping", "typing", "peerId")
-    ghost(t, "ghost-typing-secret", "State/ManagedLocalInputActivities.swift", "messages.setEncryptedTyping", "typing", "peerId")
+    # Typing statuses carry the activity, so single statuses can be let through.
+    ghost(t, "ghost-typing", "State/ManagedLocalInputActivities.swift", "messages.setTyping", "activity(activity)", "peerId")
+    ghost(t, "ghost-typing-secret", "State/ManagedLocalInputActivities.swift", "messages.setEncryptedTyping", "activity(activity)", "peerId")
     ghost(t, "ghost-typing-draft", "State/TypingDraftStop.swift", "messages.setTyping", "typing", "peerId")
     ghost(t, "ghost-stories-read", "State/ManagedSynchronizeViewStoriesOperations.swift", "stories.readStories", "storyViews", "peer.id")
     ghost(t, "ghost-stories-views", "TelegramEngine/Messages/Stories.swift", "stories.incrementStoryViews", "storyViews", "peerId")
@@ -215,7 +216,7 @@ def privacy_layer(t: Tree):
     # sets after you send a message.
     t.edit("ghost-online", CORE + "State/ManagedAccountPresence.swift",
            "request = self.network.request(Api.functions.account.updateStatus(offline: .boolFalse))\n",
-           "request = self.network.request(Api.functions.account.updateStatus(offline: IlvGhost.reportsOffline ? .boolTrue : .boolFalse))\n")
+           "request = self.network.request(Api.functions.account.updateStatus(offline: IlvGhost.reportsOffline(scope: self.network.ilvGhostScope) ? .boolTrue : .boolFalse))\n")
 
 
 def message_keeping(t: Tree):
@@ -761,7 +762,30 @@ def ayu_features(t: Tree):
            "    }\n"
            "    return signal\n"
            "    |> mapToSignal { messages in ilvPrepareProtectedForwards(account: account, messages: messages) }\n"
+           "    |> mapToSignal { messages in ilvPrepareGhostMessages(account: account, peerId: peerId, messages: messages) }\n"
            "    |> mapToSignal { messages -> Signal<[MessageId?], NoError> in\n")
+
+    # Ghost mode: a reaction can mark the chat read (setting "read after a reaction").
+    t.edit("ghost-reaction", core + "State/MessageReactions.swift",
+           "public func updateMessageReactionsInteractively(account: Account, messageIds: [MessageId], reactions: [UpdateMessageReaction], isLarge: Bool, storeAsRecentlyUsed: Bool, add: Bool = false) -> Signal<Never, NoError> {\n",
+           "public func updateMessageReactionsInteractively(account: Account, messageIds: [MessageId], reactions: [UpdateMessageReaction], isLarge: Bool, storeAsRecentlyUsed: Bool, add: Bool = false) -> Signal<Never, NoError> {\n"
+           "    ilvAfterReaction(account: account, messageIds: messageIds, reactions: reactions)\n")
+
+    # Ghost mode: a question before a story from the stories bar is seen by its author.
+    t.edit("ghost-story-warning", "submodules/ChatListUI/Sources/ChatListController.swift",
+           "    public func openStories(peerId: EnginePeer.Id, completion: @escaping (StoryContainerScreen) -> Void = { _ in }) {\n",
+           "    public func openStories(peerId: EnginePeer.Id, completion: @escaping (StoryContainerScreen) -> Void = { _ in }) {\n"
+           "        if ilvStoryNeedsWarning(context: self.context, peerId: peerId) {\n"
+           "            ilvPresentStoryWarning(context: self.context, open: { [weak self] in\n"
+           "                self?.ilvOpenStoriesWithoutWarning(peerId: peerId, completion: completion)\n"
+           "            })\n"
+           "            return\n"
+           "        }\n"
+           "        self.ilvOpenStoriesWithoutWarning(peerId: peerId, completion: completion)\n"
+           "    }\n"
+           "\n"
+           "    private func ilvOpenStoriesWithoutWarning(peerId: EnginePeer.Id, completion: @escaping (StoryContainerScreen) -> Void) {\n")
+    t.append("ghost-story-warning-helpers", "submodules/ChatListUI/Sources/ChatListController.swift", STORY_WARNING_SWIFT)
 
     # Edit history: the stored text before a server edit replaces it.
     t.edit("edit-history", core + "State/Sync/StateReplay+Messages.swift",
@@ -1276,7 +1300,7 @@ def spy_features(t: Tree):
     t.edit("ghost-read-floor-record", CORE + "State/SynchronizePeerReadState.swift",
            "private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {\n",
            "private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {\n"
-           "    if case let .idBased(ilvMaxIncomingReadId, _, _, _, _) = readState, IlvGhost.isActive(.readReceipts, peerId: peerId) {\n"
+           "    if case let .idBased(ilvMaxIncomingReadId, _, _, _, _) = readState, IlvGhost.isActive(.readReceipts, peerId: peerId, scope: network.ilvGhostScope) {\n"
            "        IlvGhostRead.record(peerId, maxIncomingReadId: ilvMaxIncomingReadId)\n"
            "    }\n")
     t.edit("ghost-read-validate", CORE + "State/SynchronizePeerReadState.swift",
@@ -1307,6 +1331,31 @@ def spy_features(t: Tree):
     t.append("ghost-read-floor-var", "submodules/Postbox/Sources/Postbox.swift",
              "\n/// ilvtg: the read mark kept on this device for a chat read in ghost mode (set by TelegramCore).\n"
              "public var postboxIncomingReadFloor: ((PeerId) -> MessageId.Id?)?\n")
+
+
+STORY_WARNING_SWIFT = """
+
+// ilvtg — "Ask before opening a story" (Settings → ilvtg → Privacy → Ghost mode). Asked when ghost
+// mode hides reading for the account or the author, but not story views, so the author would see
+// the view.
+func ilvStoryNeedsWarning(context: AccountContext, peerId: EnginePeer.Id) -> Bool {
+    let scope = context.account.ilvGhostScope
+    guard IlvPrivacy.isEnabled(.ghostStoryWarning, scope: scope), peerId != context.account.peerId else {
+        return false
+    }
+    return !IlvGhost.isActive(.storyViews, peerId: peerId, scope: scope)
+}
+
+func ilvPresentStoryWarning(context: AccountContext, open: @escaping () -> Void) {
+    let ru = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.hasPrefix("ru")
+    let alert = UIAlertController(title: ru ? "Автор увидит просмотр" : "The author will see the view", message: ru ? "Режим призрака сейчас не скрывает просмотры историй этого человека." : "Ghost mode does not hide your views of this person's stories right now.", preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: ru ? "Отмена" : "Cancel", style: .cancel, handler: nil))
+    alert.addAction(UIAlertAction(title: ru ? "Смотреть" : "View", style: .default, handler: { _ in
+        open()
+    }))
+    context.sharedContext.applicationBindings.presentNativeController(alert)
+}
+"""
 
 
 CLASSIC_DESIGN_SWIFT = """

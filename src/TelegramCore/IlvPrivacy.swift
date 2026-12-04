@@ -42,7 +42,7 @@ public enum IlvPrivacyOption: String, CaseIterable {
     case showPeerId
     /// Cherry instead of blue as the default accent color of the built-in themes.
     case cherryAccent
-    /// While "hide online" is on, messages are sent as scheduled a few seconds ahead.
+    /// No longer used (sending as scheduled was removed); kept so stored values stay valid.
     case ghostSending
     /// "Restrict saving content" is ignored on this device: copy, save, screenshots.
     case ignoreCopyProtection
@@ -91,12 +91,26 @@ public enum IlvPrivacyOption: String, CaseIterable {
     case classicDesign
     /// A floating panel with memory, CPU, FPS, thermal state and battery.
     case developerStats
+    /// Ghost mode applies in private chats (with people, bots and secret chats).
+    case ghostInPrivateChats
+    /// Ghost mode applies in groups and channels.
+    case ghostInGroups
+    /// After you send a message in a chat where ghost mode hides reading, the chat is marked read.
+    case ghostReadAfterSend
+    /// After you react to a message in such a chat, the chat is marked read.
+    case ghostReadAfterReaction
+    /// Messages are sent without a notification sound while ghost mode is on for the chat.
+    case ghostSilentSend
+    /// A question before a story opens from the stories bar when the author would see the view.
+    case ghostStoryWarning
 
     public var defaultValue: Bool {
         switch self {
         case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline, .streamerWhileRecording:
             return true
-        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .developerStats, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers:
+        case .ghostInPrivateChats, .ghostInGroups:
+            return true
+        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .ghostReadAfterSend, .ghostReadAfterReaction, .ghostSilentSend, .ghostStoryWarning, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .developerStats, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers:
             return false
         }
     }
@@ -106,10 +120,78 @@ public enum IlvPrivacyOption: String, CaseIterable {
     }
 
     public static let ghostOptions: [IlvPrivacyOption] = [.hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping]
+
+    /// Kept separately for every account: ghost mode and everything around it.
+    public var isPerAccount: Bool {
+        switch self {
+        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .ghostInPrivateChats, .ghostInGroups, .ghostReadAfterSend, .ghostReadAfterReaction, .ghostSilentSend, .ghostStoryWarning:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+// MARK: - Accounts
+
+/// Ghost mode is kept per account. An account is named by the folder Telegram keeps it in
+/// ("account-…"), which Account and its Network share. Values written before ghost mode was
+/// per account stay as the starting value of every account.
+public enum IlvGhostScope {
+    private final class Box: @unchecked Sendable {
+        let lock = NSLock()
+        var current: String?
+    }
+    private static let box = Box()
+
+    /// The account the ilvtg settings show (set when they open).
+    public static var current: String? {
+        get {
+            box.lock.lock()
+            defer { box.lock.unlock() }
+            return box.current
+        }
+        set {
+            box.lock.lock()
+            box.current = newValue
+            box.lock.unlock()
+        }
+    }
+
+    public static func id(basePath: String) -> String {
+        return (basePath as NSString).lastPathComponent
+    }
+
+    static func key(_ base: String, _ scope: String?) -> String {
+        guard let scope = scope, !scope.isEmpty else {
+            return base
+        }
+        return base + "@" + scope
+    }
+}
+
+public extension Account {
+    var ilvGhostScope: String {
+        return IlvGhostScope.id(basePath: self.basePath)
+    }
+}
+
+extension Network {
+    var ilvGhostScope: String {
+        return IlvGhostScope.id(basePath: self.basePath)
+    }
 }
 
 public enum IlvPrivacy {
+    /// Per-account options read the account the settings show (IlvGhostScope.current).
     public static func isEnabled(_ option: IlvPrivacyOption) -> Bool {
+        return isEnabled(option, scope: option.isPerAccount ? IlvGhostScope.current : nil)
+    }
+
+    public static func isEnabled(_ option: IlvPrivacyOption, scope: String?) -> Bool {
+        if option.isPerAccount, let scope = scope, let value = IlvStore.shared.object(forKey: IlvGhostScope.key(option.defaultsKey, scope)) as? Bool {
+            return value
+        }
         if let value = IlvStore.shared.object(forKey: option.defaultsKey) as? Bool {
             return value
         }
@@ -117,7 +199,15 @@ public enum IlvPrivacy {
     }
 
     public static func setEnabled(_ option: IlvPrivacyOption, _ value: Bool) {
-        IlvStore.shared.set(value, forKey: option.defaultsKey)
+        setEnabled(option, value, scope: option.isPerAccount ? IlvGhostScope.current : nil)
+    }
+
+    public static func setEnabled(_ option: IlvPrivacyOption, _ value: Bool, scope: String?) {
+        if option.isPerAccount, let scope = scope {
+            IlvStore.shared.set(value, forKey: IlvGhostScope.key(option.defaultsKey, scope))
+        } else {
+            IlvStore.shared.set(value, forKey: option.defaultsKey)
+        }
     }
 
     /// Master switch on the settings tab: on when every ghost option is on.
@@ -137,7 +227,10 @@ public enum IlvPrivacy {
 public enum IlvGhostFeature {
     case readReceipts
     case storyViews
+    /// Typing in general (the "stop draft" action).
     case typing
+    /// One activity status; nil cancels the current one.
+    case activity(PeerInputActivity?)
 
     var option: IlvPrivacyOption {
         switch self {
@@ -145,7 +238,7 @@ public enum IlvGhostFeature {
             return .hideReadReceipts
         case .storyViews:
             return .hideStoryViews
-        case .typing:
+        case .typing, .activity:
             return .hideTyping
         }
     }
@@ -158,56 +251,301 @@ public enum IlvGhost {
         return String(peerId.toInt64())
     }
 
-    private static func overrides() -> [String: Bool] {
+    private static func overrides(_ scope: String?) -> [String: Bool] {
+        if let scoped = IlvStore.shared.dictionary(forKey: IlvGhostScope.key(overridesKey, scope)) as? [String: Bool] {
+            return scoped
+        }
+        // Chats chosen before ghost mode was per account.
         return (IlvStore.shared.dictionary(forKey: overridesKey) as? [String: Bool]) ?? [:]
     }
 
-    /// true: ghost forced on for this chat, false: forced off, nil: global settings apply.
-    public static func peerOverride(_ peerId: PeerId) -> Bool? {
-        return overrides()[key(peerId)]
+    /// true: ghost forced on for this chat, false: forced off, nil: the account's settings apply.
+    public static func peerOverride(_ peerId: PeerId, scope: String? = IlvGhostScope.current) -> Bool? {
+        return overrides(scope)[key(peerId)]
     }
 
-    public static func setPeerOverride(_ peerId: PeerId, _ value: Bool?) {
-        var current = overrides()
+    public static func setPeerOverride(_ peerId: PeerId, _ value: Bool?, scope: String? = IlvGhostScope.current) {
+        var current = overrides(scope)
         current[key(peerId)] = value
-        IlvStore.shared.set(current, forKey: overridesKey)
+        IlvStore.shared.set(current, forKey: IlvGhostScope.key(overridesKey, scope))
+    }
+
+    /// Whether the account's settings cover this chat: its type is on and it is in no excepted folder.
+    static func coversByDefault(_ peerId: PeerId?, scope: String?) -> Bool {
+        guard let peerId = peerId else {
+            return true
+        }
+        switch peerId.namespace {
+        case Namespaces.Peer.CloudUser, Namespaces.Peer.SecretChat:
+            if !IlvPrivacy.isEnabled(.ghostInPrivateChats, scope: scope) {
+                return false
+            }
+        case Namespaces.Peer.CloudGroup, Namespaces.Peer.CloudChannel:
+            if !IlvPrivacy.isEnabled(.ghostInGroups, scope: scope) {
+                return false
+            }
+        default:
+            break
+        }
+        return !IlvGhostFolders.contains(peerId, scope: scope)
     }
 
     /// What the ghost button in the chat header shows.
-    public static func isEnabled(for peerId: PeerId) -> Bool {
-        if let value = peerOverride(peerId) {
+    public static func isEnabled(for peerId: PeerId, scope: String? = IlvGhostScope.current) -> Bool {
+        if let value = peerOverride(peerId, scope: scope) {
             return value
         }
-        return IlvPrivacy.isEnabled(.hideReadReceipts)
+        return IlvPrivacy.isEnabled(.hideReadReceipts, scope: scope) && coversByDefault(peerId, scope: scope)
     }
 
     /// Flips ghost mode for one chat and returns the new state.
     @discardableResult
-    public static func toggle(_ peerId: PeerId) -> Bool {
-        let updated = !isEnabled(for: peerId)
-        setPeerOverride(peerId, updated)
+    public static func toggle(_ peerId: PeerId, scope: String? = IlvGhostScope.current) -> Bool {
+        let updated = !isEnabled(for: peerId, scope: scope)
+        setPeerOverride(peerId, updated, scope: scope)
         return updated
     }
 
-    public static var overriddenChatCount: Int {
-        return overrides().count
+    public static func overriddenChatCount(scope: String? = IlvGhostScope.current) -> Int {
+        return overrides(scope).count
     }
 
-    public static func resetPeerOverrides() {
+    public static func resetPeerOverrides(scope: String? = IlvGhostScope.current) {
+        IlvStore.shared.set([String: Bool](), forKey: IlvGhostScope.key(overridesKey, scope))
+    }
+
+    /// Every account's per-chat choices (fake passcode).
+    static func resetAllPeerOverrides() {
         IlvStore.shared.removeObject(forKey: overridesKey)
+        for key in IlvStore.shared.keys(withPrefix: overridesKey + "@") {
+            IlvStore.shared.removeObject(forKey: key)
+        }
     }
 
-    static func isActive(_ feature: IlvGhostFeature, peerId: PeerId?) -> Bool {
-        if let peerId = peerId, let value = peerOverride(peerId) {
-            return value
+    /// Whether ghost mode keeps this request from being sent.
+    public static func isActive(_ feature: IlvGhostFeature, peerId: PeerId?, scope: String?) -> Bool {
+        let active: Bool
+        if let peerId = peerId, let value = peerOverride(peerId, scope: scope) {
+            active = value
+        } else {
+            active = IlvPrivacy.isEnabled(feature.option, scope: scope) && coversByDefault(peerId, scope: scope)
         }
-        return IlvPrivacy.isEnabled(feature.option)
+        if !active {
+            return false
+        }
+        switch feature {
+        case .typing:
+            return IlvActivityFilter.hides(.typingText, scope: scope)
+        case let .activity(activity):
+            return IlvActivityFilter.hides(activity, scope: scope)
+        case .readReceipts, .storyViews:
+            return true
+        }
     }
 
     /// Presence ping: "offline" instead of "online" while ghost mode hides the online status.
-    static var reportsOffline: Bool {
-        return IlvPrivacy.isEnabled(.hideOnlineStatus)
+    static func reportsOffline(scope: String?) -> Bool {
+        return IlvPrivacy.isEnabled(.hideOnlineStatus, scope: scope)
     }
+}
+
+// MARK: - Activity statuses
+
+/// The statuses "hide typing" covers. Each can be let through on its own.
+public enum IlvActivityKind: String, CaseIterable {
+    case typing
+    case recordingVoice
+    case recordingVideoMessage
+    case uploadingPhoto
+    case uploadingVideo
+    case uploadingFile
+    case uploadingVideoMessage
+    case choosingSticker
+    case emoji
+    case playingGame
+    case speakingInCall
+
+    static func of(_ activity: PeerInputActivity) -> IlvActivityKind {
+        switch activity {
+        case .typingText:
+            return .typing
+        case .recordingVoice:
+            return .recordingVoice
+        case .recordingInstantVideo:
+            return .recordingVideoMessage
+        case .uploadingPhoto:
+            return .uploadingPhoto
+        case .uploadingVideo:
+            return .uploadingVideo
+        case .uploadingFile:
+            return .uploadingFile
+        case .uploadingInstantVideo:
+            return .uploadingVideoMessage
+        case .choosingSticker:
+            return .choosingSticker
+        case .interactingWithEmoji, .seeingEmojiInteraction:
+            return .emoji
+        case .playingGame:
+            return .playingGame
+        case .speakingInGroupCall:
+            return .speakingInCall
+        }
+    }
+}
+
+public enum IlvActivityFilter {
+    private static let key = "ilvtg.ghost.shownActivities"
+
+    /// Statuses sent even while "hide typing" is on (none by default).
+    public static func shownKinds(scope: String? = IlvGhostScope.current) -> Set<IlvActivityKind> {
+        let raw = (IlvStore.shared.array(forKey: IlvGhostScope.key(key, scope)) as? [String]) ?? []
+        return Set(raw.compactMap(IlvActivityKind.init(rawValue:)))
+    }
+
+    public static func setShown(_ kind: IlvActivityKind, _ shown: Bool, scope: String? = IlvGhostScope.current) {
+        var kinds = shownKinds(scope: scope)
+        if shown {
+            kinds.insert(kind)
+        } else {
+            kinds.remove(kind)
+        }
+        IlvStore.shared.set(kinds.map { $0.rawValue }.sorted(), forKey: IlvGhostScope.key(key, scope))
+    }
+
+    /// Whether a status is kept back. "Cancel" goes out only when some status can be shown.
+    static func hides(_ activity: PeerInputActivity?, scope: String?) -> Bool {
+        let shown = shownKinds(scope: scope)
+        guard let activity = activity else {
+            return shown.isEmpty
+        }
+        return !shown.contains(IlvActivityKind.of(activity))
+    }
+}
+
+// MARK: - Folders where ghost mode is off
+
+/// Folders picked in the ghost settings. The chats in them are worked out from the folder's
+/// rules on this device (when the folders change, when the settings change and every ten
+/// minutes) and kept as a list of ids, so a request never has to look at the folders.
+public enum IlvGhostFolders {
+    private static let foldersKey = "ilvtg.ghost.exceptFolders"
+    private static let peersKey = "ilvtg.ghost.exceptFolderPeers"
+
+    public static func folderIds(scope: String? = IlvGhostScope.current) -> [Int32] {
+        return ((IlvStore.shared.array(forKey: IlvGhostScope.key(foldersKey, scope)) as? [NSNumber]) ?? []).map { $0.int32Value }
+    }
+
+    public static func setExcepted(_ folderId: Int32, _ excepted: Bool, account: Account) {
+        let scope = account.ilvGhostScope
+        var ids = folderIds(scope: scope).filter { $0 != folderId }
+        if excepted {
+            ids.append(folderId)
+        }
+        IlvStore.shared.set(ids.sorted().map { NSNumber(value: $0) }, forKey: IlvGhostScope.key(foldersKey, scope))
+        let _ = refresh(account: account).start()
+    }
+
+    static func contains(_ peerId: PeerId, scope: String?) -> Bool {
+        guard let peers = IlvStore.shared.array(forKey: IlvGhostScope.key(peersKey, scope)) as? [NSNumber], !peers.isEmpty else {
+            return false
+        }
+        let value = peerId.toInt64()
+        return peers.contains(where: { $0.int64Value == value })
+    }
+
+    /// Works out the chats of the picked folders again.
+    public static func refresh(account: Account) -> Signal<Void, NoError> {
+        let scope = account.ilvGhostScope
+        let ids = Set(folderIds(scope: scope))
+        if ids.isEmpty {
+            IlvStore.shared.removeObject(forKey: IlvGhostScope.key(peersKey, scope))
+            return .single(Void())
+        }
+        let accountPeerId = account.peerId
+        return account.postbox.transaction { transaction -> [Int64] in
+            var result = Set<Int64>()
+            for filter in _internal_currentChatListFilters(transaction: transaction) {
+                guard case let .filter(id, _, _, data) = filter, ids.contains(id) else {
+                    continue
+                }
+                for peerId in data.includePeers.peers + data.includePeers.pinnedPeers {
+                    result.insert(peerId.toInt64())
+                }
+                var groupIds: [PeerGroupId] = [.root]
+                if !data.excludeArchived {
+                    groupIds.append(Namespaces.PeerGroup.archive)
+                }
+                for groupId in groupIds {
+                    for peer in transaction.getChatListPeers(groupId: groupId, filterPredicate: nil, additionalFilter: nil) {
+                        var contactPeerId = peer.id
+                        if let secretChat = peer as? TelegramSecretChat {
+                            contactPeerId = secretChat.regularPeerId
+                        }
+                        if ilvFolderIncludes(data, peer: peer, isContact: transaction.isPeerContact(peerId: contactPeerId), accountPeerId: accountPeerId) {
+                            result.insert(peer.id.toInt64())
+                        }
+                    }
+                }
+            }
+            return Array(result)
+        }
+        |> map { peers -> Void in
+            IlvStore.shared.set(peers.sorted().map { NSNumber(value: $0) }, forKey: IlvGhostScope.key(peersKey, scope))
+            return Void()
+        }
+    }
+
+    /// Keeps the list up to date while the account runs.
+    static func watch(account: Account) -> Disposable {
+        let ticks: Signal<Void, NoError> = Signal { subscriber in
+            let timer = SwiftSignalKit.Timer(timeout: 600.0, repeat: true, completion: {
+                subscriber.putNext(Void())
+            }, queue: Queue.concurrentDefaultQueue())
+            subscriber.putNext(Void())
+            timer.start()
+            return ActionDisposable {
+                timer.invalidate()
+            }
+        }
+        return (combineLatest(account.postbox.preferencesView(keys: [PreferencesKeys.chatListFilters]), ticks)
+        |> mapToSignal { _ -> Signal<Void, NoError> in
+            return refresh(account: account)
+        }).start()
+    }
+}
+
+/// The folder rules of Telegram (ChatListUI's chatListFilterPredicate) without "exclude read" and
+/// "exclude muted", which change all the time: a folder of unread chats covers all its chats.
+private func ilvFolderIncludes(_ data: ChatListFilterData, peer: Peer, isContact: Bool, accountPeerId: PeerId) -> Bool {
+    if data.excludePeers.contains(peer.id) {
+        return false
+    }
+    if data.includePeers.peers.contains(peer.id) || data.includePeers.pinnedPeers.contains(peer.id) {
+        return true
+    }
+    let categories = data.categories
+    if let user = peer as? TelegramUser {
+        if user.botInfo != nil || user.flags.contains(.isSupport) {
+            return categories.contains(.bots)
+        }
+        if user.id == accountPeerId {
+            return false
+        }
+        return isContact ? categories.contains(.contacts) : categories.contains(.nonContacts)
+    }
+    if peer is TelegramSecretChat {
+        return isContact ? categories.contains(.contacts) : categories.contains(.nonContacts)
+    }
+    if let channel = peer as? TelegramChannel {
+        if case .broadcast = channel.info {
+            return categories.contains(.channels)
+        }
+        return categories.contains(.groups)
+    }
+    if peer is TelegramGroup || peer is TelegramCommunity {
+        return categories.contains(.groups)
+    }
+    return false
 }
 
 /// Methods after which the server marks the account online by itself.
@@ -228,7 +566,7 @@ private let ilvOnlineMarkingMethods: Set<String> = [
 /// shows the account as online; while "hide online" is on, an offline status follows right after
 /// the message so the online mark lasts a moment instead of minutes.
 func ilvNoteRequest(_ name: String, network: Network) {
-    if !IlvGhost.reportsOffline || !ilvOnlineMarkingMethods.contains(ilvNormalizeMethodName(name)) {
+    if !IlvGhost.reportsOffline(scope: network.ilvGhostScope) || !ilvOnlineMarkingMethods.contains(ilvNormalizeMethodName(name)) {
         return
     }
     for delay in [0.4, 1.5, 4.0] {
@@ -243,7 +581,7 @@ func ilvNoteRequest(_ name: String, network: Network) {
 
 extension Network {
     func ilvGhostRequest<T>(_ feature: IlvGhostFeature, _ peerId: PeerId?, _ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>)) -> Signal<T, MTRpcError> {
-        if IlvGhost.isActive(feature, peerId: peerId) {
+        if IlvGhost.isActive(feature, peerId: peerId, scope: self.ilvGhostScope) {
             return .fail(MTRpcError(errorCode: 400, errorDescription: "ILVTG_PRIVACY_BLOCKED"))
         }
         return self.request(data)
@@ -529,7 +867,7 @@ public enum IlvDuress {
         let deleteAccounts = action == .deleteAccounts
         IlvDeletedMessages.clearMarks()
         IlvEditHistory.clear()
-        IlvGhost.resetPeerOverrides()
+        IlvGhost.resetAllPeerOverrides()
         let _ = (accountManager.transaction { transaction -> [AccountRecordId] in
             return transaction.getRecords().map { $0.id }
         }

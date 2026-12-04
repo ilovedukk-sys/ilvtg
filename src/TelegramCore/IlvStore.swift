@@ -116,6 +116,13 @@ public final class IlvStore {
         self.set(nil, forKey: key)
     }
 
+    public func keys(withPrefix prefix: String) -> [String] {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        self.loadIfNeeded()
+        return self.values.keys.filter { $0.hasPrefix(prefix) }
+    }
+
     public func bool(forKey key: String) -> Bool {
         return (self.object(forKey: key) as? NSNumber)?.boolValue ?? false
     }

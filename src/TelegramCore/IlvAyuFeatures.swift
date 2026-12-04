@@ -1,6 +1,6 @@
 // ilvtg — features inspired by AyuGram, written for ilvtg (no third-party servers involved):
-// sending without going online, forwards from protected chats, reading a chat on demand while
-// ghost mode is on, and the edit history of messages.
+// sending in ghost mode, forwards from protected chats, reading a chat on demand while ghost mode
+// is on, and the edit history of messages.
 // Copied into submodules/TelegramCore/Sources/Ilv/ by ci/prepare.py.
 
 import Foundation
@@ -9,9 +9,7 @@ import SwiftSignalKit
 import MtProtoKit
 internal import TelegramApi
 
-// MARK: - Sending without going online
-
-private let ilvGhostSendDelay: Int32 = 12
+// MARK: - Sending in ghost mode
 
 private func ilvIsServiceMessage(_ message: EnqueueMessage) -> Bool {
     if case let .message(_, _, _, mediaReference, _, _, _, _, _, _) = message, mediaReference?.media is TelegramMediaAction {
@@ -20,35 +18,94 @@ private func ilvIsServiceMessage(_ message: EnqueueMessage) -> Bool {
     return false
 }
 
-/// While "hide online" is on, sent messages are scheduled a few seconds ahead. The server
-/// publishes scheduled messages by itself and does not mark the sender online for them.
-/// Edit "ghost-sending" runs this in enqueueMessages.
-func ilvPrepareGhostSending(account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)]) -> Signal<[(Bool, EnqueueMessage)], NoError> {
-    guard IlvPrivacy.isEnabled(.ghostSending), IlvGhost.reportsOffline, peerId != account.peerId, peerId.namespace != Namespaces.Peer.SecretChat else {
+private func ilvIsUserScheduled(_ message: EnqueueMessage) -> Bool {
+    if case let .message(_, attributes, _, _, _, _, _, _, _, _) = message {
+        return attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute || $0 is OutgoingQuickReplyMessageAttribute })
+    }
+    return false
+}
+
+/// Edit "ghost-sending" runs this in enqueueMessages. In a chat where ghost mode hides reading:
+/// - "send silently" adds the no-sound flag to every message;
+/// - "read after sending" marks the chat read once the messages went out (the server treats the
+///   chat as read anyway when you write in it, so this only stops it looking unread here).
+func ilvPrepareGhostMessages(account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)]) -> Signal<[(Bool, EnqueueMessage)], NoError> {
+    let scope = account.ilvGhostScope
+    if peerId == account.peerId || peerId.namespace == Namespaces.Peer.SecretChat || !IlvGhost.isActive(.readReceipts, peerId: peerId, scope: scope) {
+        return .single(messages)
+    }
+    if !messages.contains(where: { !ilvIsServiceMessage($0.1) && !ilvIsUserScheduled($0.1) }) {
         return .single(messages)
     }
     return account.postbox.transaction { transaction -> Bool in
-        if let user = transaction.getPeer(peerId) as? TelegramUser, user.botInfo != nil {
+        // Posts in your own channel keep their notifications; reading a channel tells nobody.
+        if let channel = transaction.getPeer(peerId) as? TelegramChannel, case .broadcast = channel.info {
             return false
         }
         return true
     }
-    |> map { canSchedule -> [(Bool, EnqueueMessage)] in
-        if !canSchedule {
+    |> map { applies -> [(Bool, EnqueueMessage)] in
+        if !applies {
             return messages
         }
-        let scheduleTime = Int32(Date().timeIntervalSince1970) + ilvGhostSendDelay
+        if IlvPrivacy.isEnabled(.ghostReadAfterSend, scope: scope) {
+            ilvMarkReadSoon(account: account, peerId: peerId)
+        }
+        if !IlvPrivacy.isEnabled(.ghostSilentSend, scope: scope) {
+            return messages
+        }
         return messages.map { transformed, message -> (Bool, EnqueueMessage) in
             if ilvIsServiceMessage(message) {
                 return (transformed, message)
             }
             return (transformed, message.withUpdatedAttributes { attributes in
-                if attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute || $0 is OutgoingQuickReplyMessageAttribute }) {
+                if attributes.contains(where: { ($0 as? NotificationInfoMessageAttribute)?.flags.contains(.muted) == true }) {
                     return attributes
                 }
-                return attributes + [OutgoingScheduleInfoMessageAttribute(scheduleTime: scheduleTime, repeatPeriod: nil)]
+                return attributes.filter { !($0 is NotificationInfoMessageAttribute) } + [NotificationInfoMessageAttribute(flags: .muted)]
             })
         }
+    }
+}
+
+/// Edit "ghost-reaction": a reaction in a chat where ghost mode hides reading marks it read.
+func ilvAfterReaction(account: Account, messageIds: [MessageId], reactions: [UpdateMessageReaction]) {
+    guard !reactions.isEmpty, let peerId = messageIds.first?.peerId, peerId != account.peerId, peerId.namespace != Namespaces.Peer.SecretChat else {
+        return
+    }
+    let scope = account.ilvGhostScope
+    if IlvPrivacy.isEnabled(.ghostReadAfterReaction, scope: scope) && IlvGhost.isActive(.readReceipts, peerId: peerId, scope: scope) {
+        ilvMarkReadSoon(account: account, peerId: peerId)
+    }
+}
+
+/// After the message or reaction had a moment to reach the server, so the read mark covers it.
+private func ilvMarkReadSoon(account: Account, peerId: PeerId) {
+    let _ = (Signal<Void, NoError>.single(Void())
+    |> delay(2.0, queue: Queue.concurrentDefaultQueue())
+    |> mapToSignal { _ -> Signal<Bool, NoError> in
+        return ilvMarkChatReadOnServer(account: account, peerId: peerId)
+    }).start()
+}
+
+/// "Read everything here": clears the unread counters on this device without telling anyone. The
+/// server keeps the chats unread, so the senders see no read marks and other devices still show
+/// them unread. Returns how many chats were cleared.
+public func ilvReadAllLocally(account: Account) -> Signal<Int, NoError> {
+    return account.postbox.transaction { transaction -> Int in
+        var count = 0
+        for groupId in [PeerGroupId.root, Namespaces.PeerGroup.archive] {
+            for peerId in transaction.getUnreadChatListPeerIds(groupId: groupId, filterPredicate: nil, additionalFilter: nil, stopOnFirstMatch: false) {
+                guard let topId = transaction.getTopPeerMessageId(peerId: peerId, namespace: Namespaces.Message.Cloud) else {
+                    continue
+                }
+                transaction.applyIncomingReadMaxId(topId)
+                // The server's unread state must not bring the counters back.
+                IlvGhostRead.record(peerId, maxIncomingReadId: topId.id)
+                count += 1
+            }
+        }
+        return count
     }
 }
 
