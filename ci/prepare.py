@@ -175,17 +175,23 @@ def privacy_layer(t: Tree):
 
     # Single choke point for telemetry and sponsored content: both request entry points of
     # Network refuse those methods.
+    guard = ("            if ilvShouldBlockRequest(data.0.name) {\n"
+             "                subscriber.putError(MTRpcError(errorCode: 400, errorDescription: \"ILVTG_PRIVACY_BLOCKED\"))\n"
+             "                return EmptyDisposable\n"
+             "            }\n"
+             "            ilvNoteRequest(data.0.name, network: self)\n")
     t.edit("network-guard", CORE + "Network/Network.swift",
-           "        return Signal { [requestService] subscriber in\n"
+           "        return Signal { [requestService, requestGate] subscriber in\n"
            "            let request = NetworkEngineRequest(\n",
-           "        return Signal { [requestService] subscriber in\n"
-           "            if ilvShouldBlockRequest(data.0.name) {\n"
-           "                subscriber.putError(MTRpcError(errorCode: 400, errorDescription: \"ILVTG_PRIVACY_BLOCKED\"))\n"
-           "                return EmptyDisposable\n"
-           "            }\n"
-           "            ilvNoteRequest(data.0.name, network: self)\n"
-           "            let request = NetworkEngineRequest(\n",
-           count=2)
+           "        return Signal { [requestService, requestGate] subscriber in\n"
+           + guard +
+           "            let request = NetworkEngineRequest(\n")
+    t.edit("network-guard-2", CORE + "Network/Network.swift",
+           "        return Signal { [requestService, requestGate] subscriber in\n"
+           "            let isLaunchLead = asLaunchLead && launchLeadAvailable.swap(false)\n",
+           "        return Signal { [requestService, requestGate] subscriber in\n"
+           + guard +
+           "            let isLaunchLead = asLaunchLead && launchLeadAvailable.swap(false)\n")
 
     # Ghost mode, per chat. These are all the places in the pinned commit that send the
     # methods (grep "functions.messages.readHistory" etc.); each catches the error.
@@ -195,27 +201,40 @@ def privacy_layer(t: Tree):
     ghost(t, "ghost-read-history", "State/SynchronizePeerReadState.swift", "messages.readHistory", read, "peerId")
     ghost(t, "ghost-read-all-channels", "TelegramEngine/Messages/MarkAllChatsAsRead.swift", "channels.readHistory", read, "peerId")
     ghost(t, "ghost-read-all-chats", "TelegramEngine/Messages/MarkAllChatsAsRead.swift", "messages.readHistory", read, "peerId")
-    ghost(t, "ghost-read-discussion", "TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift", "messages.readDiscussion", read, "peerId", count=3)
-    ghost(t, "ghost-read-thread", "TelegramEngine/Messages/ReplyThreadHistory.swift", "messages.readDiscussion", read, "peerId")
+    # Threads (comments, forum topics) and channel direct messages are read through one queue.
+    ghost(t, "ghost-read-thread", "State/PendingThreadReads.swift", "messages.readDiscussion", read, "peerId")
+    ghost(t, "ghost-read-saved", "State/PendingThreadReads.swift", "messages.readSavedHistory", read, "peerId")
+    # The new sync engine (ilvtg keeps it off, edit "lean-sync-core-off"): blocked there as well.
+    ghost(t, "ghost-core-read-secret", "State/Core/SyncCoreReadStateExecutors.swift", "messages.readEncryptedHistory", read, "peerId")
+    ghost(t, "ghost-core-read-channel", "State/Core/SyncCoreReadStateExecutors.swift", "channels.readHistory", read, "peerId")
+    ghost(t, "ghost-core-read-history", "State/Core/SyncCoreReadStateExecutors.swift", "messages.readHistory", read, "peerId")
+    ghost(t, "ghost-core-read-thread", "State/Core/SyncCoreReadStateExecutors.swift", "messages.readDiscussion", read, "peerId")
+    ghost(t, "ghost-core-read-saved", "State/Core/SyncCoreReadStateExecutors.swift", "messages.readSavedHistory", read, "peerId")
+    # Telegram 13.5 brought a new sync engine that the server switches on for some accounts. ilvtg
+    # keeps Telegram's long-standing path: ghost mode's read protection is built and checked on it.
+    t.edit("lean-sync-core-off", CORE + "State/LeanSyncCoreSwitch.swift",
+           "func resolveUseLeanSyncCore(appConfiguration: AppConfiguration, settings: LeanSyncCoreSettings?, lastServerKey: Bool?) -> Bool {\n",
+           "func resolveUseLeanSyncCore(appConfiguration: AppConfiguration, settings: LeanSyncCoreSettings?, lastServerKey: Bool?) -> Bool {\n"
+           "    if !ilvAllowsLeanSyncCore {\n"
+           "        return false\n"
+           "    }\n")
     ghost(t, "ghost-contents-live", "State/AccountViewTracker.swift", "messages.readMessageContents", read, "peerId")
     ghost(t, "ghost-contents-live-channel", "State/AccountViewTracker.swift", "channels.readMessageContents", read, "peerId")
     # Mentions only: the same file also marks the reactions and poll votes on your own messages
     # as seen. That mark is private (nobody is told) and is left to reach the server, or the
     # reaction badge comes back every time the server's counters are reloaded.
     t.edit("ghost-contents-mentions", CORE + "State/ManagedConsumePersonalMessagesActions.swift",
-           "        return network.request(Api.functions.messages.readMessageContents(id: [id.id]))\n"
+           "        return requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: [id.id])), logTag: \"ConsumePersonalMessagesActions\", describe: { \"messages.readMessageContents\" })\n"
            "            |> map(Optional.init)\n",
-           "        return network.ilvGhostRequest(.readReceipts, id.peerId, Api.functions.messages.readMessageContents(id: [id.id]))\n"
+           "        return requestRetryingTransientErrors(network.ilvGhostRequest(.readReceipts, id.peerId, Api.functions.messages.readMessageContents(id: [id.id])), logTag: \"ConsumePersonalMessagesActions\", describe: { \"messages.readMessageContents\" })\n"
            "            |> map(Optional.init)\n")
     t.edit("ghost-contents-mentions-channel", CORE + "State/ManagedConsumePersonalMessagesActions.swift",
-           "            return network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id]))\n"
+           "            return requestRetryingTransientErrors(network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id])), logTag: \"ConsumePersonalMessagesActions\", describe: { \"channels.readMessageContents\" })\n"
            "                |> `catch` { _ -> Signal<Api.Bool, NoError> in\n",
-           "            return network.ilvGhostRequest(.readReceipts, id.peerId, Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id]))\n"
+           "            return requestRetryingTransientErrors(network.ilvGhostRequest(.readReceipts, id.peerId, Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id])), logTag: \"ConsumePersonalMessagesActions\", describe: { \"channels.readMessageContents\" })\n"
            "                |> `catch` { _ -> Signal<Api.Bool, NoError> in\n")
     ghost(t, "ghost-contents", "State/ManagedSynchronizeConsumeMessageContentsOperations.swift", "messages.readMessageContents", read, "peerId")
     ghost(t, "ghost-contents-channel", "State/ManagedSynchronizeConsumeMessageContentsOperations.swift", "channels.readMessageContents", read, "peerId")
-    ghost(t, "ghost-contents-unseen", "State/ManagedSynchronizeMarkAllUnseenPersonalMessagesOperations.swift", "messages.readMessageContents", read, "peerId")
-    ghost(t, "ghost-contents-unseen-channel", "State/ManagedSynchronizeMarkAllUnseenPersonalMessagesOperations.swift", "channels.readMessageContents", read, "peerId")
     # Typing statuses carry the activity, so single statuses can be let through.
     ghost(t, "ghost-typing", "State/ManagedLocalInputActivities.swift", "messages.setTyping", "activity(activity)", "peerId")
     ghost(t, "ghost-typing-secret", "State/ManagedLocalInputActivities.swift", "messages.setEncryptedTyping", "activity(activity)", "peerId")
@@ -360,9 +379,7 @@ def chat_ui(t: Tree):
            "    public var accountSettingsController: PeerInfoScreen?\n"
            "    private var ilvTabsDisposable: Disposable?\n")
     t.edit("tabs-observe", f,
-           "        accountSettingsController.parentController = self\n"
            "        controllers.append(accountSettingsController)\n",
-           "        accountSettingsController.parentController = self\n"
            "        if self.ilvTabsDisposable == nil {\n"
            "            self.ilvTabsDisposable = (IlvTabs.changed\n"
            "            |> deliverOnMainQueue).start(next: { [weak self] _ in\n"
@@ -781,18 +798,14 @@ def ayu_features(t: Tree):
 
     # Forwards from protected chats are sent as new messages.
     t.edit("ghost-sending", core + "PendingMessages/EnqueueMessage.swift",
-           "public func enqueueMessages(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[MessageId?], NoError> {\n"
-           "    let signal: Signal<[(Bool, EnqueueMessage)], NoError>\n"
-           "    if let transformOutgoingMessageMedia = account.transformOutgoingMessageMedia {\n"
+           "    if !scheduledBatch, let transformOutgoingMessageMedia = account.transformOutgoingMessageMedia {\n"
            "        signal = opportunisticallyTransformOutgoingMedia(network: account.network, postbox: account.postbox, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messages: messages, userInteractive: true)\n"
            "    } else {\n"
            "        signal = .single(messages.map { (false, $0) })\n"
            "    }\n"
            "    return signal\n"
            "    |> mapToSignal { messages -> Signal<[MessageId?], NoError> in\n",
-           "public func enqueueMessages(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[MessageId?], NoError> {\n"
-           "    let signal: Signal<[(Bool, EnqueueMessage)], NoError>\n"
-           "    if let transformOutgoingMessageMedia = account.transformOutgoingMessageMedia {\n"
+           "    if !scheduledBatch, let transformOutgoingMessageMedia = account.transformOutgoingMessageMedia {\n"
            "        signal = opportunisticallyTransformOutgoingMedia(network: account.network, postbox: account.postbox, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messages: messages, userInteractive: true)\n"
            "    } else {\n"
            "        signal = .single(messages.map { (false, $0) })\n"
@@ -891,7 +904,7 @@ def ayu_features(t: Tree):
     t.edit("copy-protection-gallery", "submodules/GalleryUI/Sources/GalleryController.swift",
            "return (message, " + private_chat + ")\n",
            "return (message, " + bypassed + ")\n")
-    t.edit("copy-protection-profile", "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoData.swift",
+    t.edit("copy-protection-profile", "submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift",
            "if let cachedUserData = data.cachedData as? CachedUserData, " + private_chat + " {\n",
            "if let cachedUserData = data.cachedData as? CachedUserData, " + bypassed + " {\n")
 
@@ -1177,6 +1190,14 @@ def spy_features(t: Tree):
     t.copy("dev-stats-source", ROOT / "src/TelegramUI/IlvDevStats.swift",
            "submodules/TelegramUI/Sources/Ilv/IlvDevStats.swift")
 
+    # Telegram 13.5 opens a new chat list by default. ilvtg keeps the chat list its features are built
+    # on (hidden chats, the story question, the lock menu).
+    t.edit("chat-list-v2-off", "submodules/TelegramUI/Components/ChatList/ChatListV2Model/Sources/ChatListV2Switch.swift",
+           "        let killswitch = serverKillswitch ?? rememberedKillswitch ?? false\n"
+           "        return !debugOptOut && !killswitch\n",
+           "        let _ = (debugOptOut, serverKillswitch, rememberedKillswitch)\n"
+           "        return false\n")
+
     # Hidden chats are left out of every chat list (main list, archive, folders, pickers).
     t.edit("hidden-chats", "submodules/ChatListUI/Sources/Node/ChatListNodeEntries.swift",
            "        if let peerId = peerId, state.pendingRemovalItemIds.contains(ChatListNodeState.ItemId(peerId: peerId, threadId: threadId)) {\n"
@@ -1199,21 +1220,6 @@ def spy_features(t: Tree):
            "        }\n"
            "        IlvProfileHistory.record(previous: previous, updated: updated)\n")
 
-    # Voice messages: Telegram's own on-device transcription (an experimental setting upstream)
-    # behind the "→A" button, without Premium.
-    f = "submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift"
-    t.edit("transcribe-button", f,
-           "                    if arguments.associatedData.isPremium || arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {\n"
-           "                        displayTranscribe = true\n",
-           "                    if arguments.associatedData.isPremium || arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost || IlvPrivacy.isEnabled(.localTranscription) {\n"
-           "                        displayTranscribe = true\n")
-    t.edit("transcribe-no-premium", f,
-           "        if transcriptionText == nil && !arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {\n",
-           "        if transcriptionText == nil && !arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost && !IlvPrivacy.isEnabled(.localTranscription) {\n")
-    t.edit("transcribe-local", f,
-           "                if context.sharedContext.immediateExperimentalUISettings.localTranscription {\n",
-           "                if context.sharedContext.immediateExperimentalUISettings.localTranscription || IlvPrivacy.isEnabled(.localTranscription) {\n")
-
     # Tab order and titles.
     f = "submodules/TelegramUI/Sources/TelegramRootController.swift"
     t.edit("tabs-order-add", f,
@@ -1224,9 +1230,9 @@ def spy_features(t: Tree):
            "        let ilvSettingsIndex = controllers.firstIndex(where: { $0 === accountSettingsController }) ?? (controllers.count - 1)\n"
            "        tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? ilvSettingsIndex : chatsIndex)\n")
     t.edit("tabs-order-update", f,
-           "        // A removed selected tab would otherwise fall back to index 0: select Chats instead.\n",
+           "        // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.\n",
            "        controllers = self.ilvOrderedTabs(controllers)\n"
-           "        // A removed selected tab would otherwise fall back to index 0: select Chats instead.\n")
+           "        // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.\n")
     t.edit("tabs-custom-titles", "submodules/TelegramUI/Components/TabBarComponent/Sources/TabBarComponent.swift",
            "                title = tabBarItem.title ?? \" \"\n",
            "                title = { () -> String in\n"
@@ -1247,17 +1253,17 @@ def spy_features(t: Tree):
            "                    // ilvtg: locking is in the long-press menu of the Chats tab.\n"
            "                },\n")
     t.edit("lock-tab-menu", "submodules/ChatListUI/Sources/ChatListController.swift",
-           "            var items: [ContextMenuItem] = []\n"
-           "            items.append(.action(ContextMenuActionItem(text: hasFolders ? strongSelf.presentationData.strings.ChatList_EditFolders",
-           "            var items: [ContextMenuItem] = []\n"
-           "            items.append(.action(ContextMenuActionItem(text: (Locale.preferredLanguages.first ?? \"\").hasPrefix(\"ru\") ? \"Заблокировать приложение\" : \"Lock the app\", icon: { theme in\n"
-           "                return generateTintedImage(image: UIImage(bundleImageName: \"Chat/Context Menu/EyeLocked\"), color: theme.contextMenu.primaryColor)\n"
-           "            }, action: { c, _ in\n"
-           "                c?.dismiss(completion: {\n"
-           "                    self?.context.sharedContext.appLockContext.lock()\n"
-           "                })\n"
-           "            })))\n"
-           "            items.append(.action(ContextMenuActionItem(text: hasFolders ? strongSelf.presentationData.strings.ChatList_EditFolders")
+           "        var items: [ContextMenuItem] = []\n"
+           "        items.append(.action(ContextMenuActionItem(text: hasFolders ? presentationData.strings.ChatList_EditFolders",
+           "        var items: [ContextMenuItem] = []\n"
+           "        items.append(.action(ContextMenuActionItem(text: (Locale.preferredLanguages.first ?? \"\").hasPrefix(\"ru\") ? \"Заблокировать приложение\" : \"Lock the app\", icon: { theme in\n"
+           "            return generateTintedImage(image: UIImage(bundleImageName: \"Chat/Context Menu/EyeLocked\"), color: theme.contextMenu.primaryColor)\n"
+           "        }, action: { c, _ in\n"
+           "            c?.dismiss(completion: {\n"
+           "                context.sharedContext.appLockContext.lock()\n"
+           "            })\n"
+           "        })))\n"
+           "        items.append(.action(ContextMenuActionItem(text: hasFolders ? presentationData.strings.ChatList_EditFolders")
 
     # Classic design: opaque bars and buttons instead of glass. Telegram's own glass imitation
     # (used before iOS 26) is switched on and drawn as a flat fill with a hairline border.
@@ -1355,9 +1361,6 @@ def spy_features(t: Tree):
            "    if case let .idBased(ilvMaxIncomingReadId, _, _, _, _) = readState, IlvGhost.isActive(.readReceipts, peerId: peerId, scope: network.ilvGhostScope) {\n"
            "        IlvGhostRead.record(peerId, maxIncomingReadId: ilvMaxIncomingReadId)\n"
            "    }\n")
-    t.edit("ghost-read-validate", CORE + "State/SynchronizePeerReadState.swift",
-           "                                if localReadMarkIsAheadOfServer(localMaxIncomingReadId: localMaxIncomingReadId, serverMaxIncomingReadId: updatedMaxIncomingReadId, serverCount: updatedCount, serverMarkedUnread: updatedMarkedUnread) {\n",
-           "                                if localReadMarkIsAheadOfServer(localMaxIncomingReadId: localMaxIncomingReadId, serverMaxIncomingReadId: updatedMaxIncomingReadId, serverCount: updatedCount, serverMarkedUnread: updatedMarkedUnread) && IlvGhostRead.floor(peerId) == nil {\n")
     t.edit("ghost-read-floor-hook", "submodules/Postbox/Sources/Postbox.swift",
            "    public func resetIncomingReadStates(_ states: [PeerId: [MessageId.Namespace: PeerReadState]]) {\n"
            "        assert(!self.disposed)\n"

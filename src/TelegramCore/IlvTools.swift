@@ -550,3 +550,7 @@ private func ilvWatchStrangerChats(account: Account) -> Disposable {
         }
     })
 }
+
+/// ilvtg keeps Telegram's long-standing sync path (edit "lean-sync-core-off"): ghost mode's read
+/// protection is built and checked against it.
+let ilvAllowsLeanSyncCore = false
