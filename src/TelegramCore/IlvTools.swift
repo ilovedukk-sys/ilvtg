@@ -380,6 +380,13 @@ public enum IlvFilter {
         cache.lock.unlock()
     }
 
+    static func resetCache() {
+        cache.lock.lock()
+        cache.words = nil
+        cache.users = nil
+        cache.lock.unlock()
+    }
+
     public static func isHidden(userId: PeerId) -> Bool {
         return userIds.contains(userId.toInt64())
     }
@@ -452,6 +459,7 @@ public func ilvAccountStarted(account: Account) {
         return
     }
     IlvGhostRead.install()
+    ilvRemoveChatExports()
     if IlvPrivacy.isEnabled(.clearCacheOnLaunch) {
         // A few seconds after launch, so the first screens load first.
         let _ = (Signal<Void, NoError>.single(Void())

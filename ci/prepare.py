@@ -249,6 +249,53 @@ def privacy_layer(t: Tree):
            "request = self.network.request(Api.functions.account.updateStatus(offline: IlvGhost.reportsOffline(scope: self.network.ilvGhostScope) ? .boolTrue : .boolFalse))\n")
 
 
+def widget_privacy(t: Tree):
+    # Telegram 13.5 shows bots' message widgets. A widget may ask its bot for data on its own when
+    # it appears on screen, which tells the bot the chat was opened. In a chat where ghost mode
+    # hides reading, a widget's request goes out only right after a finger touched a widget.
+    t.edit("widget-touch-time", "submodules/TelegramUI/Components/MessageWidget/MessageWidget/Sources/MessageWidgetView.swift",
+           "    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {\n"
+           "        super.touchesBegan(touches, with: event)\n",
+           "    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {\n"
+           "        super.touchesBegan(touches, with: event)\n"
+           "        ilvMessageWidgetLastTouch = CACurrentMediaTime()\n")
+    t.append("widget-touch-var", "submodules/TelegramUI/Components/MessageWidget/MessageWidget/Sources/MessageWidgetView.swift",
+             "\n/// ilvtg: when a finger last touched a message widget (edit \"widget-ghost\").\n"
+             "nonisolated(unsafe) public var ilvMessageWidgetLastTouch: Double = 0.0\n")
+    t.edit("widget-ghost", "submodules/TelegramUI/Components/Chat/ChatMessageWidgetBubbleContentNode/Sources/ChatMessageWidgetBubbleContentNode.swift",
+           "            case let .request(id, data, wallet):\n",
+           "            case let .request(id, data, wallet):\n"
+           "                if IlvGhost.isActive(.readReceipts, peerId: item.message.id.peerId, scope: item.context.account.ilvGhostScope) && CACurrentMediaTime() - ilvMessageWidgetLastTouch > 10.0 {\n"
+           "                    // ilvtg: ghost mode. A request the widget makes on its own would tell the bot\n"
+           "                    // that the chat is open; only one right after your touch goes out.\n"
+           "                    instance.completeRequest(id: id, outcome: messageWidgetRequestOutcome(.failed))\n"
+           "                    break\n"
+           "                }\n")
+
+
+def calls_and_accounts(t: Tree):
+    # Calls via server: a peer-to-peer call shows the other side your IP address. With the option
+    # on (default), a private call uses only Telegram's relays.
+    t.edit("calls-via-server", "submodules/TelegramVoip/Sources/OngoingCallContext.swift",
+           "                var allowP2P = allowP2P\n",
+           "                var allowP2P = allowP2P\n"
+           "                if IlvPrivacy.isEnabled(.callsViaServer) {\n"
+           "                    allowP2P = false\n"
+           "                }\n")
+    # Up to 10 accounts instead of 3 (4 with Premium).
+    t.edit("accounts-limit", "submodules/AccountUtils/Sources/AccountUtils.swift",
+           "public let maximumNumberOfAccounts = 3\npublic let maximumPremiumNumberOfAccounts = 4\n",
+           "public let maximumNumberOfAccounts = 10\npublic let maximumPremiumNumberOfAccounts = 10\n")
+    t.edit("accounts-limit-settings", "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift",
+           "                if count >= maximumAvailableAccounts {\n",
+           "                maximumAvailableAccounts = max(maximumAvailableAccounts, 10)\n"
+           "                if count >= maximumAvailableAccounts {\n")
+    t.edit("accounts-limit-settings-v2", "submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift",
+           "    return (count, limit, count >= limit)\n",
+           "    limit = max(limit, 10)\n"
+           "    return (count, limit, count >= limit)\n")
+
+
 def message_keeping(t: Tree):
     # Deleted by the other side: keep the message, remember it as deleted.
     f = CORE + "State/Sync/StateReplay+Messages.swift"
@@ -1801,11 +1848,6 @@ def branding(t: Tree, app: dict):
            "    <key>CFBundleDisplayName</key>\n    <string>Telegram</string>\n",
            f"    <key>CFBundleDisplayName</key>\n    <string>{name}</string>\n",
            count=2)
-    # Telegram 13.5 declares the "screen-capture" background mode (in-app screen sharing on iOS 27).
-    # A re-signed sideload has no matching entitlement and iOS refuses to install it.
-    t.edit("no-screen-capture-mode", "Telegram/BUILD",
-           "        <string>processing</string>\n        <string>screen-capture</string>\n",
-           "        <string>processing</string>\n")
 
 
 def build_tweaks(t: Tree, app: dict):
@@ -1851,6 +1893,8 @@ def main():
 
     t = Tree(source, dry_run=args.dry_run, report=args.report)
     privacy_layer(t)
+    widget_privacy(t)
+    calls_and_accounts(t)
     message_keeping(t)
     media_privacy(t)
     privacy_defaults(t)

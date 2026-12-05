@@ -13,6 +13,7 @@ import Foundation
 import Postbox
 import SwiftSignalKit
 import MtProtoKit
+import UserNotifications
 internal import TelegramApi
 
 public enum IlvPrivacyOption: String, CaseIterable {
@@ -103,10 +104,13 @@ public enum IlvPrivacyOption: String, CaseIterable {
     case ghostSilentSend
     /// A question before a story opens from the stories bar when the author would see the view.
     case ghostStoryWarning
+    /// Private calls go through Telegram's relays, never peer-to-peer: the other side never
+    /// learns your IP address.
+    case callsViaServer
 
     public var defaultValue: Bool {
         switch self {
-        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline, .streamerWhileRecording:
+        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline, .streamerWhileRecording, .callsViaServer:
             return true
         case .ghostInPrivateChats, .ghostInGroups:
             return true
@@ -865,9 +869,7 @@ public enum IlvDuress {
     /// (edit "duress-delete").
     public static func trigger(accountManager: AccountManager<TelegramAccountManagerTypes>) {
         let deleteAccounts = action == .deleteAccounts
-        IlvDeletedMessages.clearMarks()
-        IlvEditHistory.clear()
-        IlvGhost.resetAllPeerOverrides()
+        ilvWipePersonalData()
         let _ = (accountManager.transaction { transaction -> [AccountRecordId] in
             return transaction.getRecords().map { $0.id }
         }
@@ -890,6 +892,45 @@ public enum IlvDuress {
         IlvStore.shared.set(pending, forKey: pendingDeletionKey)
         return true
     }
+}
+
+/// Everything ilvtg keeps about people and chats, for the fake passcode: kept deleted messages and
+/// edits, per-chat ghost choices, read marks, locked and hidden chats, templates, filters, the
+/// activity log and tracked people, profile history, the emulated location, chat exports and
+/// "online" alerts. Settings stay, so the app looks as it did.
+func ilvWipePersonalData() {
+    IlvDeletedMessages.clearMarks()
+    IlvEditHistory.clear()
+    IlvGhost.resetAllPeerOverrides()
+    IlvLocationEmulation.disable()
+    IlvStore.shared.removeObjects(withPrefixes: [
+        "ilvtg.deleted.",
+        "ilvtg.ghost.peers",
+        "ilvtg.ghost.readFloor",
+        "ilvtg.ghost.exceptFolder",
+        "ilvtg.lockedChats",
+        "ilvtg.hiddenChats",
+        "ilvtg.templates",
+        "ilvtg.filter.",
+        "ilvtg.tracking.",
+        "ilvtg.autoArchive.",
+        "ilvtg.location.lat",
+        "ilvtg.location.lon"
+    ])
+    IlvFilter.resetCache()
+    IlvHiddenChats.resetCache()
+    IlvTracking.wipe()
+    IlvProfileHistory.wipe()
+    ilvRemoveChatExports()
+    UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+    UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+}
+
+/// Chat exports left in the temporary folder (the share sheet removes its file when it closes;
+/// this catches one left by a crash or a killed app).
+func ilvRemoveChatExports() {
+    let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("ilvtg-export", isDirectory: true)
+    try? FileManager.default.removeItem(at: directory)
 }
 
 /// Runs before auth.logOut while an account is being cleaned up.

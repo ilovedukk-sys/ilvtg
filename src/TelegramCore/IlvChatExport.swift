@@ -128,7 +128,7 @@ public func ilvExportChat(account: Account, peerId: PeerId, maxMessages: Int = 2
                 let _ = try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
                 let url = directory.appendingPathComponent(ilvSafeFileName(title) + ".txt")
                 do {
-                    try text.data(using: .utf8)?.write(to: url, options: .atomic)
+                    try text.data(using: .utf8)?.write(to: url, options: [.atomic, .completeFileProtection])
                     subscriber.putNext(.completed(url))
                 } catch {
                     subscriber.putNext(.failed)

@@ -130,8 +130,8 @@ public struct IlvStrings {
     }
     var callsFooter: String {
         return t(
-            "Перед каждым исходящим звонком приложение спросит подтверждение — случайное нажатие на трубку никого не разбудит.",
-            "The app asks before every outgoing call, so an accidental tap on the call button doesn't ring anyone."
+            "Перед каждым исходящим звонком приложение спросит подтверждение — случайное нажатие на трубку никого не разбудит.\n\nЗвонки через сервер: голос и видео идут через серверы Telegram, а не напрямую, поэтому собеседник не узнает ваш IP-адрес и примерное местоположение. Качество почти не меняется.",
+            "The app asks before every outgoing call, so an accidental tap on the call button doesn't ring anyone.\n\nCalls via server: voice and video go through Telegram's servers instead of directly, so the other side never learns your IP address or rough location. Quality barely changes."
         )
     }
     var appearanceHeader: String { return t("ОФОРМЛЕНИЕ", "APPEARANCE") }
@@ -283,6 +283,8 @@ public struct IlvStrings {
             return t("Отправлять без звука", "Send silently")
         case .ghostStoryWarning:
             return t("Спрашивать перед историей", "Ask before opening a story")
+        case .callsViaServer:
+            return t("Звонки через сервер (скрыть IP)", "Calls via server (hide IP)")
         }
     }
 
@@ -1559,6 +1561,7 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
 
     entries.append(.header(380, .calls, strings.t("ЗВОНКИ", "CALLS")))
     entries.append(.toggle(381, .calls, .confirmCalls, strings.label(.confirmCalls), state.value(.confirmCalls)))
+    entries.append(.toggle(382, .calls, .callsViaServer, strings.label(.callsViaServer), state.value(.callsViaServer)))
     entries.append(.footer(399, .calls, strings.callsFooter))
 
     entries.append(.header(290, .developer, strings.t("ДЛЯ РАЗРАБОТЧИКОВ", "FOR DEVELOPERS")))

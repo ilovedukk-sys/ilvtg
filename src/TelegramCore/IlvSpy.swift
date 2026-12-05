@@ -41,6 +41,12 @@ public enum IlvHiddenChats {
         return cache.ids?.contains(peerId.toInt64()) ?? false
     }
 
+    static func resetCache() {
+        cache.lock.lock()
+        cache.ids = nil
+        cache.lock.unlock()
+    }
+
     public static func setHidden(_ peerId: PeerId, _ hidden: Bool) {
         var current = ids.filter { $0 != peerId.toInt64() }
         if hidden {
@@ -194,6 +200,17 @@ public enum IlvTracking {
         }
     }
 
+    /// Forgets the tracked people and their log (fake passcode).
+    static func wipe() {
+        usersPromise.set([])
+        queue.async {
+            log = [:]
+            if let url = fileURL {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
     private static func record(userId: Int64, online: Bool, timestamp: Int32) -> Bool {
         var value = loadLog()
         let key = String(userId)
@@ -343,6 +360,16 @@ public enum IlvProfileHistory {
             store = value
             if let url = fileURL, let data = try? JSONEncoder().encode(value) {
                 try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
+        }
+    }
+
+    /// Forgets every recorded change (fake passcode).
+    static func wipe() {
+        queue.async {
+            store = [:]
+            if let url = fileURL {
+                try? FileManager.default.removeItem(at: url)
             }
         }
     }

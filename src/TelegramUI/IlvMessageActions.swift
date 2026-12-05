@@ -121,7 +121,7 @@ func ilvMessageContextActions(context: AccountContext, message: EngineRawMessage
         }, action: { _, f in
             f(.default)
             IlvFilter.setHidden(userId: author.id, true)
-            controllerInteraction.displayUndo(.info(title: nil, text: strings.t("Сообщения скрыты на этом устройстве. Вернуть: Настройки → ilvtg → Чаты.", "Messages hidden on this device. Undo in Settings → ilvtg → Chats."), timeout: nil, customUndoText: nil))
+            controllerInteraction.displayUndo(.info(title: nil, text: strings.t("Сообщения скрыты на этом устройстве. Вернуть: Настройки → ilvtg → Сообщения → Фильтры.", "Messages hidden on this device. Undo in Settings → ilvtg → Messages → Filters."), timeout: nil, customUndoText: nil))
         })))
     }
 

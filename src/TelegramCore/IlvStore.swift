@@ -80,9 +80,20 @@ public final class IlvStore {
         }
     }
 
+    private var saveScheduled = false
+
+    /// Writes the store a moment later: a burst of changes (a list being edited, several
+    /// switches at once) is written once, with the latest values.
     private func saveLocked() {
-        let snapshot = self.values
-        self.saveQueue.async {
+        if self.saveScheduled {
+            return
+        }
+        self.saveScheduled = true
+        self.saveQueue.asyncAfter(deadline: .now() + 0.15) {
+            self.lock.lock()
+            let snapshot = self.values
+            self.saveScheduled = false
+            self.lock.unlock()
             guard let url = IlvStore.fileURL, let data = try? PropertyListSerialization.data(fromPropertyList: snapshot, format: .binary, options: 0) else {
                 return
             }
@@ -114,6 +125,23 @@ public final class IlvStore {
 
     public func removeObject(forKey key: String) {
         self.set(nil, forKey: key)
+    }
+
+    /// Removes every key that starts with one of the prefixes.
+    public func removeObjects(withPrefixes prefixes: [String]) {
+        self.lock.lock()
+        self.loadIfNeeded()
+        let keys = self.values.keys.filter { key in prefixes.contains(where: { key.hasPrefix($0) }) }
+        for key in keys {
+            self.values.removeValue(forKey: key)
+        }
+        if !keys.isEmpty {
+            self.saveLocked()
+        }
+        self.lock.unlock()
+        for key in keys where IlvStore.mirroredToUserDefaults.contains(key) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
     }
 
     public func keys(withPrefix prefix: String) -> [String] {
