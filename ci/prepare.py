@@ -426,7 +426,7 @@ def chat_tweaks(t: Tree):
            "            guard let camera = self.modernCamera, let previewView = self.modernCameraView else {\n")
 
     # Chat effects: a particle layer (snow, rain, petals...) between the chat wallpaper and the
-    # messages, shown only on the regular chat screen.
+    # messages, shown only on the regular chat screen, or over the whole app.
     t.copy("chat-effects-node", ROOT / "src/TelegramUI/IlvChatEffects.swift",
            "submodules/TelegramUI/Sources/Ilv/IlvChatEffects.swift")
     f = "submodules/TelegramUI/Sources/ChatControllerNode.swift"
@@ -461,6 +461,12 @@ def chat_tweaks(t: Tree):
            "            }\n"
            "            transition.updateFrame(node: self.ilvEffectNode, frame: wallpaperBounds)\n"
            "            self.ilvEffectNode.update(size: wallpaperBounds.size, isVisible: ilvEffectVisible)\n")
+    # "Over the whole app": the same effect in a view on top of the window's content. Window1
+    # hit-tests only its controllers, so the view never takes a touch.
+    t.edit("app-effects-attach", "submodules/TelegramUI/Sources/AppDelegate.swift",
+           "                    self.mainWindow.viewController = context.rootController\n",
+           "                    self.mainWindow.viewController = context.rootController\n"
+           "                    ilvAttachAppEffects(to: self.mainWindow.hostView.containerView)\n")
 
     # No link previews: a link being typed is not sent to Telegram (messages.getWebPagePreview),
     # and text messages go out with no_webpage, so the server builds no preview either.

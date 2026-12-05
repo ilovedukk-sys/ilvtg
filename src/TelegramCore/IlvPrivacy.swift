@@ -1178,8 +1178,9 @@ public func ilvDisplayedReactions(attributes: [MessageAttribute], isTags: Bool) 
 
 // MARK: - Chat effects
 
-/// Particles over the chat wallpaper, behind the messages (Settings → ilvtg → Appearance →
-/// Chat Effects). Drawn by IlvChatEffectNode in TelegramUI.
+/// Particles over the chat wallpaper, behind the messages, or over the whole app (Settings →
+/// ilvtg → Appearance → Chat Effects). Drawn by IlvChatEffectNode and IlvAppEffectView in
+/// TelegramUI, which follow `didChangeNotification`.
 public enum IlvChatEffect: String, CaseIterable {
     case off
     case snow
@@ -1188,8 +1189,58 @@ public enum IlvChatEffect: String, CaseIterable {
     case leaves
     case hearts
     case stars
+    case confetti
+    case fireflies
+
+    /// How many particles are on screen at once.
+    public enum Amount: String, CaseIterable {
+        case few
+        case normal
+        case many
+
+        public var factor: Float {
+            switch self {
+            case .few:
+                return 0.5
+            case .normal:
+                return 1.0
+            case .many:
+                return 2.0
+            }
+        }
+    }
+
+    /// How fast they move.
+    public enum Speed: String, CaseIterable {
+        case slow
+        case normal
+        case fast
+
+        public var factor: Double {
+            switch self {
+            case .slow:
+                return 0.6
+            case .normal:
+                return 1.0
+            case .fast:
+                return 1.6
+            }
+        }
+    }
+
+    /// What the snow is made of.
+    public enum SnowLook: String, CaseIterable {
+        case flakes
+        case crystals
+    }
+
+    public static let didChangeNotification = Notification.Name("ilvtg.chatEffectChanged")
 
     private static let defaultsKey = "ilvtg.chatEffect"
+    private static let amountKey = "ilvtg.chatEffect.amount"
+    private static let speedKey = "ilvtg.chatEffect.speed"
+    private static let snowLookKey = "ilvtg.chatEffect.snowLook"
+    private static let everywhereKey = "ilvtg.chatEffect.everywhere"
 
     public static var current: IlvChatEffect {
         get {
@@ -1197,6 +1248,52 @@ public enum IlvChatEffect: String, CaseIterable {
         }
         set {
             IlvStore.shared.set(newValue.rawValue, forKey: defaultsKey)
+            changed()
         }
+    }
+
+    public static var amount: Amount {
+        get {
+            return Amount(rawValue: IlvStore.shared.string(forKey: amountKey) ?? "") ?? .normal
+        }
+        set {
+            IlvStore.shared.set(newValue.rawValue, forKey: amountKey)
+            changed()
+        }
+    }
+
+    public static var speed: Speed {
+        get {
+            return Speed(rawValue: IlvStore.shared.string(forKey: speedKey) ?? "") ?? .normal
+        }
+        set {
+            IlvStore.shared.set(newValue.rawValue, forKey: speedKey)
+            changed()
+        }
+    }
+
+    public static var snowLook: SnowLook {
+        get {
+            return SnowLook(rawValue: IlvStore.shared.string(forKey: snowLookKey) ?? "") ?? .flakes
+        }
+        set {
+            IlvStore.shared.set(newValue.rawValue, forKey: snowLookKey)
+            changed()
+        }
+    }
+
+    /// Over the whole app (chat list, settings, chats) instead of only behind the messages.
+    public static var everywhere: Bool {
+        get {
+            return IlvStore.shared.bool(forKey: everywhereKey)
+        }
+        set {
+            IlvStore.shared.set(newValue, forKey: everywhereKey)
+            changed()
+        }
+    }
+
+    private static func changed() {
+        NotificationCenter.default.post(name: didChangeNotification, object: nil)
     }
 }

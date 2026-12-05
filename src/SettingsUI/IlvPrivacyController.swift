@@ -145,9 +145,42 @@ public struct IlvStrings {
     var chatEffectsHeader: String { return t("ЭФФЕКТ В ЧАТАХ", "CHAT EFFECT") }
     var chatEffectsFooter: String {
         return t(
-            "Частицы летят поверх фона чата, позади сообщений, и видны только вам. В режиме энергосбережения и при включённом «Уменьшении движения» (Универсальный доступ → Движение) эффект не показывается.",
-            "Particles float over the chat background, behind the messages, and only you see them. The effect is off in Low Power Mode and with Reduce Motion (Accessibility → Motion)."
+            "Обычно частицы летят поверх фона чата, позади сообщений. «Поверх всего приложения» показывает их везде: в списке чатов, в настройках и поверх сообщений. Нажатиям они не мешают. Эффект видите только вы. В режиме энергосбережения и при включённом «Уменьшении движения» (Универсальный доступ → Движение) эффект не показывается.",
+            "Normally the particles float over the chat background, behind the messages. \"Over the whole app\" shows them everywhere: in the chat list, in settings and over the messages. They never get in the way of taps. Only you see the effect. It is off in Low Power Mode and with Reduce Motion (Accessibility → Motion)."
         )
+    }
+    var snowLookHeader: String { return t("ВИД СНЕГА", "SNOW LOOK") }
+    var effectAmountHeader: String { return t("КОЛИЧЕСТВО", "AMOUNT") }
+    var effectSpeedHeader: String { return t("СКОРОСТЬ", "SPEED") }
+    var effectPlaceHeader: String { return t("ГДЕ ПОКАЗЫВАТЬ", "WHERE") }
+    var effectsEverywhere: String { return t("Поверх всего приложения", "Over the whole app") }
+    func label(_ look: IlvChatEffect.SnowLook) -> String {
+        switch look {
+        case .flakes:
+            return t("Мягкие хлопья", "Soft flakes")
+        case .crystals:
+            return t("Снежинки", "Snowflakes")
+        }
+    }
+    func label(_ amount: IlvChatEffect.Amount) -> String {
+        switch amount {
+        case .few:
+            return t("Мало", "Few")
+        case .normal:
+            return t("Обычно", "Normal")
+        case .many:
+            return t("Много", "Many")
+        }
+    }
+    func label(_ speed: IlvChatEffect.Speed) -> String {
+        switch speed {
+        case .slow:
+            return t("Медленно", "Slow")
+        case .normal:
+            return t("Обычно", "Normal")
+        case .fast:
+            return t("Быстро", "Fast")
+        }
     }
     func label(_ effect: IlvChatEffect) -> String {
         switch effect {
@@ -165,6 +198,10 @@ public struct IlvStrings {
             return t("Сердечки ❤️", "Hearts ❤️")
         case .stars:
             return t("Звёзды ✨", "Stars ✨")
+        case .confetti:
+            return t("Конфетти 🎉", "Confetti 🎉")
+        case .fireflies:
+            return t("Светлячки 🌙", "Fireflies 🌙")
         }
     }
     var deletedAlphaHeader: String { return t("ПРОЗРАЧНОСТЬ УДАЛЁННЫХ СООБЩЕНИЙ", "DELETED MESSAGE TRANSPARENCY") }
@@ -636,7 +673,7 @@ private extension IlvStrings {
         case .bubbles:
             return t("Непрозрачность пузырей", "Bubble opacity")
         case .effects:
-            return t("Снег, дождь, лепестки, звёзды", "Snow, rain, petals, stars")
+            return t("Снег, листопад, конфетти, светлячки", "Snow, leaves, confetti, fireflies")
         case .tabs:
             return t("Порядок, подписи, звонки", "Order, titles, calls")
         case .location:
@@ -778,7 +815,7 @@ private enum IlvSubpage: Int, CaseIterable {
         case .bubbles:
             return [.bubbleAlpha]
         case .effects:
-            return [.chatEffects]
+            return [.chatEffects, .effectLook, .effectAmount, .effectSpeed, .effectPlace]
         case .tabs:
             return [.tabs]
         case .location:
@@ -965,6 +1002,10 @@ private enum IlvPrivacySection: Int32 {
     case paletteOwn
     case paletteMore
     case chatEffects
+    case effectLook
+    case effectAmount
+    case effectSpeed
+    case effectPlace
 }
 
 /// A row of the "Own colors" page: a ready-made palette or one color.
@@ -1011,6 +1052,7 @@ private enum IlvFlag: Equatable {
     case showCallsTab
     case showTabTitles
     case palettePerAccount
+    case effectsEverywhere
 }
 
 /// One-of-many rows.
@@ -1022,6 +1064,9 @@ private enum IlvChoice: Equatable {
     case tabOrder(String)
     case activity(IlvActivityKind)
     case chatEffect(IlvChatEffect)
+    case snowLook(IlvChatEffect.SnowLook)
+    case effectAmount(IlvChatEffect.Amount)
+    case effectSpeed(IlvChatEffect.Speed)
 }
 
 private enum IlvSlider: Equatable {
@@ -1337,6 +1382,10 @@ private struct IlvPrivacyState: Equatable {
     var palettePerAccount: Bool
     var palettePreset: String?
     var chatEffect: IlvChatEffect
+    var snowLook: IlvChatEffect.SnowLook
+    var effectAmount: IlvChatEffect.Amount
+    var effectSpeed: IlvChatEffect.Speed
+    var effectsEverywhere: Bool
 
     static func current() -> IlvPrivacyState {
         var values: [IlvPrivacyOption: Bool] = [:]
@@ -1344,7 +1393,7 @@ private struct IlvPrivacyState: Equatable {
             values[option] = IlvPrivacy.isEnabled(option)
         }
         let coordinate = IlvLocationEmulation.coordinate
-        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount(), deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order, accentId: IlvAppearance.accentId, shownActivities: IlvActivityFilter.shownKinds().map { $0.rawValue }.sorted(), ghostFolderIds: IlvGhostFolders.folderIds(), palette: ilvCurrentPalette(), palettePerAccount: IlvPalette.isPerAccount, palettePreset: IlvPalette.currentPresetId, chatEffect: IlvChatEffect.current)
+        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount(), deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order, accentId: IlvAppearance.accentId, shownActivities: IlvActivityFilter.shownKinds().map { $0.rawValue }.sorted(), ghostFolderIds: IlvGhostFolders.folderIds(), palette: ilvCurrentPalette(), palettePerAccount: IlvPalette.isPerAccount, palettePreset: IlvPalette.currentPresetId, chatEffect: IlvChatEffect.current, snowLook: IlvChatEffect.snowLook, effectAmount: IlvChatEffect.amount, effectSpeed: IlvChatEffect.speed, effectsEverywhere: IlvChatEffect.everywhere)
     }
 
     func value(_ option: IlvPrivacyOption) -> Bool {
@@ -1563,12 +1612,38 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.slider(221, .bubbleAlpha, .bubbleAlpha, strings.t("Непрозрачность", "Opacity"), state.bubbleAlpha))
 
     entries.append(.header(230, .chatEffects, strings.chatEffectsHeader))
-    var effectId: Int32 = 231
+    var effectId: Int32 = 2600
     for effect in IlvChatEffect.allCases {
         entries.append(.choice(effectId, .chatEffects, .chatEffect(effect), strings.label(effect), state.chatEffect == effect))
         effectId += 1
     }
-    entries.append(.footer(239, .chatEffects, strings.chatEffectsFooter))
+    if state.chatEffect != .off {
+        if state.chatEffect == .snow {
+            entries.append(.header(2620, .effectLook, strings.snowLookHeader))
+            var lookId: Int32 = 2621
+            for look in IlvChatEffect.SnowLook.allCases {
+                entries.append(.choice(lookId, .effectLook, .snowLook(look), strings.label(look), state.snowLook == look))
+                lookId += 1
+            }
+        }
+        entries.append(.header(2630, .effectAmount, strings.effectAmountHeader))
+        var amountId: Int32 = 2631
+        for amount in IlvChatEffect.Amount.allCases {
+            entries.append(.choice(amountId, .effectAmount, .effectAmount(amount), strings.label(amount), state.effectAmount == amount))
+            amountId += 1
+        }
+        entries.append(.header(2640, .effectSpeed, strings.effectSpeedHeader))
+        var speedId: Int32 = 2641
+        for speed in IlvChatEffect.Speed.allCases {
+            entries.append(.choice(speedId, .effectSpeed, .effectSpeed(speed), strings.label(speed), state.effectSpeed == speed))
+            speedId += 1
+        }
+        entries.append(.header(2650, .effectPlace, strings.effectPlaceHeader))
+        entries.append(.flag(2651, .effectPlace, .effectsEverywhere, strings.effectsEverywhere, state.effectsEverywhere))
+        entries.append(.footer(2659, .effectPlace, strings.chatEffectsFooter))
+    } else {
+        entries.append(.footer(2619, .chatEffects, strings.chatEffectsFooter))
+    }
 
     entries.append(.header(240, .tabs, strings.tabsHeader))
     entries.append(.flag(242, .tabs, .showCallsTab, strings.showCallsTab, showCallsTab))
@@ -1939,6 +2014,8 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
             IlvTabs.hideTitles = !value
         case .palettePerAccount:
             IlvPalette.isPerAccount = value
+        case .effectsEverywhere:
+            IlvChatEffect.everywhere = value
         case .showCallsTab:
             let _ = updateCallListSettingsInteractively(accountManager: accountManager, { settings in
                 return settings.withUpdatedShowTab(value)
@@ -1961,6 +2038,12 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
             IlvActivityFilter.setShown(kind, !IlvActivityFilter.shownKinds().contains(kind))
         case let .chatEffect(effect):
             IlvChatEffect.current = effect
+        case let .snowLook(look):
+            IlvChatEffect.snowLook = look
+        case let .effectAmount(amount):
+            IlvChatEffect.amount = amount
+        case let .effectSpeed(speed):
+            IlvChatEffect.speed = speed
         }
         refresh()
     }, perform: { action in
