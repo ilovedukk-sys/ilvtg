@@ -296,6 +296,56 @@ def calls_and_accounts(t: Tree):
            "    return (count, limit, count >= limit)\n")
 
 
+# Chat item nodes that show reactions under a message or next to its time. Each reads them
+# through the two TelegramCore helpers; with "Hide reactions" on they go through ilvtg's wrappers,
+# which return nothing (reaction tags in Saved Messages stay). Sending reactions is untouched: the
+# reaction menu and ChatController keep reading the real ones. Numbers are the expected matches of
+# mergedMessageReactionsAndPeers( and of mergedMessageReactions( in each file.
+REACTION_DISPLAY_FILES = {
+    "ChatMessageAnimatedStickerItemNode": (1, 1),
+    "ChatMessageAttachedContentNode": (1, 0),
+    "ChatMessageBubbleItemNode": (1, 3),
+    "ChatMessageContactBubbleContentNode": (1, 0),
+    "ChatMessageFactCheckBubbleContentNode": (1, 0),
+    "ChatMessageGiveawayBubbleContentNode": (1, 0),
+    "ChatMessageInstantVideoItemNode": (0, 1),
+    "ChatMessageInteractiveFileNode": (1, 0),
+    "ChatMessageInteractiveInstantVideoNode": (1, 0),
+    "ChatMessageMapBubbleContentNode": (1, 0),
+    "ChatMessageMediaBubbleContentNode": (1, 0),
+    "ChatMessagePollBubbleContentNode": (1, 0),
+    "ChatMessageReactionsFooterContentNode": (0, 1),
+    "ChatMessageRestrictedBubbleContentNode": (1, 0),
+    "ChatMessageRichDataBubbleContentNode": (1, 1),
+    "ChatMessageStickerItemNode": (1, 1),
+    "ChatMessageTextBubbleContentNode": (1, 0),
+    "ChatMessageTodoBubbleContentNode": (1, 0),
+    "ChatMessageWidgetBubbleContentNode": (1, 0),
+}
+
+
+def chat_tweaks(t: Tree):
+    # Local drafts: the draft stays in this phone's database and is never sent to Telegram's
+    # servers (messages.saveDraft). Drafts made on other devices still arrive.
+    t.edit("local-drafts", "submodules/TelegramCore/Sources/State/ManagedSynchronizeChatInputStateOperations.swift",
+           "        return uploadedRichMessage(network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: false, peerId: peerId, richText: richText)\n",
+           "        if IlvPrivacy.isEnabled(.localDrafts) {\n"
+           "            // ilvtg: the draft stays on this phone.\n"
+           "            return .complete()\n"
+           "        }\n"
+           "        return uploadedRichMessage(network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: false, peerId: peerId, richText: richText)\n")
+    for module, (with_peers, plain) in REACTION_DISPLAY_FILES.items():
+        path = f"submodules/TelegramUI/Components/Chat/{module}/Sources/{module}.swift"
+        if with_peers:
+            t.edit(f"hide-reactions-{module}", path, "mergedMessageReactionsAndPeers(", "ilvDisplayedReactionsAndPeers(", count=with_peers)
+        if plain:
+            t.edit(f"hide-reactions-plain-{module}", path, "mergedMessageReactions(", "ilvDisplayedReactions(", count=plain)
+    # Video messages can start with the rear camera.
+    t.edit("video-message-rear-camera", "submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift",
+           "            let isFrontPosition = \"\".isEmpty\n",
+           "            let isFrontPosition = !IlvPrivacy.isEnabled(.rearCameraVideoMessages)\n")
+
+
 def message_keeping(t: Tree):
     # Deleted by the other side: keep the message, remember it as deleted.
     f = CORE + "State/Sync/StateReplay+Messages.swift"
@@ -1895,6 +1945,7 @@ def main():
     privacy_layer(t)
     widget_privacy(t)
     calls_and_accounts(t)
+    chat_tweaks(t)
     message_keeping(t)
     media_privacy(t)
     privacy_defaults(t)

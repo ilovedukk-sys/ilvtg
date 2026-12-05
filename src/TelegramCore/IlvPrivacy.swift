@@ -107,6 +107,12 @@ public enum IlvPrivacyOption: String, CaseIterable {
     /// Private calls go through Telegram's relays, never peer-to-peer: the other side never
     /// learns your IP address.
     case callsViaServer
+    /// Drafts stay on this phone: messages.saveDraft is never sent.
+    case localDrafts
+    /// Reactions are not shown under messages (reaction tags in Saved Messages stay).
+    case hideReactions
+    /// Video messages start with the rear camera.
+    case rearCameraVideoMessages
 
     public var defaultValue: Bool {
         switch self {
@@ -114,7 +120,7 @@ public enum IlvPrivacyOption: String, CaseIterable {
             return true
         case .ghostInPrivateChats, .ghostInGroups:
             return true
-        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .ghostReadAfterSend, .ghostReadAfterReaction, .ghostSilentSend, .ghostStoryWarning, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .developerStats, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers:
+        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .ghostReadAfterSend, .ghostReadAfterReaction, .ghostSilentSend, .ghostStoryWarning, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .developerStats, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers, .localDrafts, .hideReactions, .rearCameraVideoMessages:
             return false
         }
     }
@@ -1143,4 +1149,23 @@ public enum IlvGhostRead {
             }
         }
     }
+}
+
+
+// MARK: - Reactions display
+
+/// Reactions to draw under a message or next to its time (edits "hide-reactions-*"): none while
+/// "Hide reactions" is on, except reaction tags in Saved Messages.
+public func ilvDisplayedReactionsAndPeers(accountPeerId: EnginePeer.Id, accountPeer: EnginePeer?, message: Message) -> (reactions: [MessageReaction], peers: [(MessageReaction.Reaction, EnginePeer)]) {
+    if IlvPrivacy.isEnabled(.hideReactions) && !message.areReactionsTags(accountPeerId: accountPeerId) {
+        return ([], [])
+    }
+    return mergedMessageReactionsAndPeers(accountPeerId: accountPeerId, accountPeer: accountPeer, message: message)
+}
+
+public func ilvDisplayedReactions(attributes: [MessageAttribute], isTags: Bool) -> ReactionsMessageAttribute? {
+    if IlvPrivacy.isEnabled(.hideReactions) && !isTags {
+        return nil
+    }
+    return mergedMessageReactions(attributes: attributes, isTags: isTags)
 }

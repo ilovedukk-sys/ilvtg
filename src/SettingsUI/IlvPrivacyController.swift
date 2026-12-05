@@ -53,8 +53,8 @@ public struct IlvStrings {
     var voiceHeader: String { return t("ИЗМЕНЕНИЕ ГОЛОСА", "VOICE CHANGER") }
     var mediaFooter: String {
         return t(
-            "Голос меняется при записи голосовых сообщений и кружков. Лица в кружках замазываются перед отправкой, обработка занимает несколько секунд; пока включена хотя бы одна из этих функций, кружок загружается только после окончания записи.",
-            "The voice is changed while recording voice and video messages. Faces in video messages are pixelated before sending, which takes a few seconds; while either feature is on, a video message is uploaded only after recording ends."
+            "Голос меняется при записи голосовых сообщений и кружков. Лица в кружках замазываются перед отправкой, обработка занимает несколько секунд; пока включена хотя бы одна из этих функций, кружок загружается только после окончания записи. «Кружки с задней камеры»: запись начинается с основной камеры, переключиться на фронтальную можно как обычно.",
+            "The voice is changed while recording voice and video messages. Faces in video messages are pixelated before sending, which takes a few seconds; while either feature is on, a video message is uploaded only after recording ends. \"Video messages from the rear camera\": recording starts with the main camera; switch to the front one as usual."
         )
     }
     var toolsHeader: String { return t("ИНСТРУМЕНТЫ", "TOOLS") }
@@ -285,6 +285,12 @@ public struct IlvStrings {
             return t("Спрашивать перед историей", "Ask before opening a story")
         case .callsViaServer:
             return t("Звонки через сервер (скрыть IP)", "Calls via server (hide IP)")
+        case .localDrafts:
+            return t("Черновики только на телефоне", "Keep drafts on this phone")
+        case .hideReactions:
+            return t("Скрыть реакции под сообщениями", "Hide reactions under messages")
+        case .rearCameraVideoMessages:
+            return t("Кружки с задней камеры", "Video messages from the rear camera")
         }
     }
 
@@ -394,15 +400,15 @@ public struct IlvStrings {
     var chatToolsHeader: String { return t("ЧАТЫ", "CHATS") }
     var chatToolsFooter: String {
         return t(
-            "Подтверждение спрашивает перед отправкой голосового (если отпустить кнопку записи), стикера или GIF. Архивирование отправляет в архив без звука новые личные чаты от тех, кого нет в контактах, — кроме ботов и служебных уведомлений Telegram; чаты, появившиеся до включения, не трогаются. «Перевести на устройстве» в меню сообщения использует переводчик iOS (iOS 17.4+): текст не уходит на серверы Telegram, языки один раз скачиваются в настройках iOS. Шаблоны: напишите /имя и отправьте — уйдёт сохранённый текст. Свой текст перед отправкой можно перевести системным меню: выделите текст → «Перевести» → «Заменить переводом».",
-            "The confirmation asks before a voice message (when you release the record button), a sticker or a GIF is sent. Archiving moves new private chats from people not in your contacts to the archive, muted — except bots and Telegram's service notifications; chats from before you turned it on stay. \"Translate on device\" in the message menu uses the iOS translator (iOS 17.4+): the text does not go to Telegram's servers; languages are downloaded once in the iOS settings. Templates: type /name and send it — the saved text goes instead. To translate your own text before sending, select it → Translate → Replace with Translation."
+            "Подтверждение спрашивает перед отправкой голосового (если отпустить кнопку записи), стикера или GIF. Архивирование отправляет в архив без звука новые личные чаты от тех, кого нет в контактах, — кроме ботов и служебных уведомлений Telegram; чаты, появившиеся до включения, не трогаются. «Перевести на устройстве» в меню сообщения использует переводчик iOS (iOS 17.4+): текст не уходит на серверы Telegram, языки один раз скачиваются в настройках iOS. Шаблоны: напишите /имя и отправьте — уйдёт сохранённый текст. Свой текст перед отправкой можно перевести системным меню: выделите текст → «Перевести» → «Заменить переводом». «Скрыть реакции» убирает реакции под сообщениями только с экрана (после повторного открытия чата); ставить реакции можно как обычно.",
+            "The confirmation asks before a voice message (when you release the record button), a sticker or a GIF is sent. Archiving moves new private chats from people not in your contacts to the archive, muted — except bots and Telegram's service notifications; chats from before you turned it on stay. \"Translate on device\" in the message menu uses the iOS translator (iOS 17.4+): the text does not go to Telegram's servers; languages are downloaded once in the iOS settings. Templates: type /name and send it — the saved text goes instead. To translate your own text before sending, select it → Translate → Replace with Translation. \"Hide reactions\" removes reactions under messages from the screen only (after reopening the chat); you can still react as usual."
         )
     }
     var privacyToolsHeader: String { return t("ПРИВАТНОСТЬ", "PRIVACY") }
     var privacyToolsFooter: String {
         return t(
-            "Ссылки: из отправляемых и открываемых ссылок убираются метки слежки — utm_*, fbclid, gclid, si= у YouTube и Spotify и подобные. Метаданные: у фото и видео, отправленных файлом (из галереи «как файл» или из «Файлов»), удаляются геопозиция, модель телефона и дата съёмки; сжатые фото Telegram и так отправляет без них. Тревожный жест: встряхните телефон — открытый чат закроется, а приложение заблокируется код-паролем (если он задан). Очистка кэша удаляет загруженные фото, видео, файлы и голосовые через несколько секунд после запуска; медиа сохранённых удалённых сообщений остаются. В переключателе приложений вместо переписки виден логотип. Скрытые чаты пропадают из списка чатов и открываются только отсюда после Face ID.",
-            "Links: tracking parameters — utm_*, fbclid, gclid, YouTube and Spotify si= and the like — are removed from links you send and open. Metadata: photos and videos sent as files (from the gallery \"as file\" or from Files) lose their location, phone model and capture date; Telegram already sends compressed photos without them. Panic gesture: shake the phone to close the open chat and lock the app with the passcode (if one is set). Cache cleanup removes downloaded photos, videos, files and voice messages a few seconds after launch; the media of kept deleted messages stays. The app switcher shows the logo instead of your chats. Hidden chats disappear from the chat list and open only from here after Face ID."
+            "Ссылки: из отправляемых и открываемых ссылок убираются метки слежки — utm_*, fbclid, gclid, si= у YouTube и Spotify и подобные. Метаданные: у фото и видео, отправленных файлом (из галереи «как файл» или из «Файлов»), удаляются геопозиция, модель телефона и дата съёмки; сжатые фото Telegram и так отправляет без них. Тревожный жест: встряхните телефон — открытый чат закроется, а приложение заблокируется код-паролем (если он задан). Очистка кэша удаляет загруженные фото, видео, файлы и голосовые через несколько секунд после запуска; медиа сохранённых удалённых сообщений остаются. В переключателе приложений вместо переписки виден логотип. Скрытые чаты пропадают из списка чатов и открываются только отсюда после Face ID. Черновики только на телефоне: недописанный текст не отправляется на серверы Telegram и не появится на других устройствах; черновики, уже сохранённые в облаке раньше, удаляются в Конфиденциальность → Управление данными → «Удалить облачные черновики».",
+            "Links: tracking parameters — utm_*, fbclid, gclid, YouTube and Spotify si= and the like — are removed from links you send and open. Metadata: photos and videos sent as files (from the gallery \"as file\" or from Files) lose their location, phone model and capture date; Telegram already sends compressed photos without them. Panic gesture: shake the phone to close the open chat and lock the app with the passcode (if one is set). Cache cleanup removes downloaded photos, videos, files and voice messages a few seconds after launch; the media of kept deleted messages stays. The app switcher shows the logo instead of your chats. Hidden chats disappear from the chat list and open only from here after Face ID. Drafts on this phone: unfinished text is not sent to Telegram's servers and does not appear on your other devices; drafts already in the cloud are removed in Privacy and Security → Data Settings → Delete All Cloud Drafts."
         )
     }
     var spyExtrasHeader: String { return t("ДОПОЛНИТЕЛЬНО", "EXTRAS") }
@@ -1499,6 +1505,7 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
 
     entries.append(.header(1040, .media, strings.mediaHeader))
     entries.append(.toggle(1041, .media, .blurFacesInVideoMessages, strings.label(.blurFacesInVideoMessages), state.value(.blurFacesInVideoMessages)))
+    entries.append(.toggle(1042, .media, .rearCameraVideoMessages, strings.label(.rearCameraVideoMessages), state.value(.rearCameraVideoMessages)))
     entries.append(.footer(1079, .media, strings.mediaFooter))
 
     entries.append(.header(200, .appearance, strings.appearanceHeader))
@@ -1577,6 +1584,7 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.toggle(503, .privacyTools, .panicShake, strings.label(.panicShake), state.value(.panicShake)))
     entries.append(.toggle(504, .privacyTools, .clearCacheOnLaunch, strings.label(.clearCacheOnLaunch), state.value(.clearCacheOnLaunch)))
     entries.append(.toggle(505, .privacyTools, .appSwitcherShield, strings.label(.appSwitcherShield), state.value(.appSwitcherShield)))
+    entries.append(.toggle(507, .privacyTools, .localDrafts, strings.label(.localDrafts), state.value(.localDrafts)))
     entries.append(.action(506, .privacyTools, .openHiddenChats, strings.t("Скрытые чаты…", "Hidden chats…")))
     entries.append(.footer(519, .privacyTools, strings.privacyToolsFooter))
 
@@ -1584,6 +1592,7 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.toggle(601, .chatTools, .confirmMediaSend, strings.label(.confirmMediaSend), state.value(.confirmMediaSend)))
     entries.append(.toggle(602, .chatTools, .autoArchiveStrangers, strings.label(.autoArchiveStrangers), state.value(.autoArchiveStrangers)))
     entries.append(.toggle(603, .chatTools, .translateOnDevice, strings.label(.translateOnDevice), state.value(.translateOnDevice)))
+    entries.append(.toggle(604, .chatTools, .hideReactions, strings.label(.hideReactions), state.value(.hideReactions)))
     entries.append(.action(605, .chatTools, .openTemplates, strings.t("Шаблоны сообщений…", "Message templates…")))
     entries.append(.footer(619, .chatTools, strings.chatToolsFooter))
 
