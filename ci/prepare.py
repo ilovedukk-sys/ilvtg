@@ -1801,6 +1801,11 @@ def branding(t: Tree, app: dict):
            "    <key>CFBundleDisplayName</key>\n    <string>Telegram</string>\n",
            f"    <key>CFBundleDisplayName</key>\n    <string>{name}</string>\n",
            count=2)
+    # Telegram 13.5 declares the "screen-capture" background mode (in-app screen sharing on iOS 27).
+    # A re-signed sideload has no matching entitlement and iOS refuses to install it.
+    t.edit("no-screen-capture-mode", "Telegram/BUILD",
+           "        <string>processing</string>\n        <string>screen-capture</string>\n",
+           "        <string>processing</string>\n")
 
 
 def build_tweaks(t: Tree, app: dict):

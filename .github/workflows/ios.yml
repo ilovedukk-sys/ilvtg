@@ -6,6 +6,7 @@ on:
     paths:
       - src/**
       - ci/**
+      - '!ci/inspect_ipa.py'
       - app.json
       - upstream.json
       - .github/workflows/ios.yml
