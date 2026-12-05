@@ -6,8 +6,8 @@
 // instead (edit "app-effects-attach").
 //
 // The particles are a CAEmitterLayer, drawn by Core Animation on the GPU. The effect stays off in
-// Low Power Mode and with Reduce Motion. It starts already in full swing, as if it had been running
-// for a while, instead of waiting for the first particles to cross the screen.
+// Low Power Mode and with Reduce Motion. It starts already in full swing: a second emitter scatters
+// the first particles over the whole screen at once, instead of waiting for them to cross it.
 
 import Foundation
 import UIKit
@@ -134,6 +134,7 @@ private final class IlvEffectObserver {
 private final class IlvEffectRenderer {
     private weak var host: CALayer?
     private var emitter: CAEmitterLayer?
+    private var seed: CAEmitterLayer?
     private var configuration = ""
 
     init(host: CALayer) {
@@ -153,11 +154,19 @@ private final class IlvEffectRenderer {
             if let emitter = self.emitter {
                 ilvLayoutEmitter(emitter, effect: effect, size: size)
             }
+            if let seed = self.seed {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                seed.frame = CGRect(origin: CGPoint(), size: size)
+                CATransaction.commit()
+            }
             return
         }
         self.configuration = configuration
         self.emitter?.removeFromSuperlayer()
         self.emitter = nil
+        self.seed?.removeFromSuperlayer()
+        self.seed = nil
 
         guard let host = self.host else {
             return
@@ -171,12 +180,68 @@ private final class IlvEffectRenderer {
         // A multiplier on every cell's birth rate.
         emitter.birthRate = amount.factor
         ilvLayoutEmitter(emitter, effect: effect, size: size)
-        // Start as if the emitter had been running for a while, so the screen is already full.
-        let now = host.convertTime(CACurrentMediaTime(), from: nil)
-        emitter.beginTime = now - ilvWarmUpTime(effect, cells: cells, height: size.height)
         host.addSublayer(emitter)
         self.emitter = emitter
+
+        // The particles a running effect would already have on screen, scattered over it in one
+        // short burst. They fade in, then fall (or rise) like the rest.
+        if let seed = ilvSeedEmitter(effect, cells: cells, size: size) {
+            seed.birthRate = amount.factor
+            host.addSublayer(seed)
+            self.seed = seed
+            DispatchQueue.main.asyncAfter(deadline: .now() + ilvSeedBurst, execute: { [weak seed] in
+                seed?.birthRate = 0.0
+            })
+        }
     }
+}
+
+/// How long the seed emitter emits.
+private let ilvSeedBurst: Double = 0.3
+
+/// An emitter over the whole screen that scatters, at once, the particles that a falling or rising
+/// effect has on screen while it runs. Nil for effects that appear anywhere on the screen anyway.
+private func ilvSeedEmitter(_ effect: IlvChatEffect, cells: [CAEmitterCell], size: CGSize) -> CAEmitterLayer? {
+    switch effect {
+    case .snow, .petals, .leaves, .hearts, .confetti:
+        break
+    case .off, .rain, .stars, .fireflies:
+        return nil
+    }
+    var seeds: [CAEmitterCell] = []
+    for cell in cells {
+        // While running, about birthRate × (time to cross the screen) particles are on it.
+        let count = Double(cell.birthRate) * ilvCrossingTime(cell, distance: size.height)
+        let seed = CAEmitterCell()
+        seed.contents = cell.contents
+        seed.contentsScale = cell.contentsScale
+        seed.birthRate = Float(count / ilvSeedBurst)
+        seed.lifetime = cell.lifetime
+        seed.lifetimeRange = cell.lifetimeRange
+        seed.velocity = cell.velocity
+        seed.velocityRange = cell.velocityRange
+        seed.xAcceleration = cell.xAcceleration
+        seed.yAcceleration = cell.yAcceleration
+        seed.emissionLongitude = cell.emissionLongitude
+        seed.emissionRange = cell.emissionRange
+        seed.scale = cell.scale
+        seed.scaleRange = cell.scaleRange
+        seed.spin = cell.spin
+        seed.spinRange = cell.spinRange
+        seed.alphaRange = cell.alphaRange
+        // Transparent at first, fully visible after about half a second.
+        seed.color = (cell.color ?? UIColor.white.cgColor).copy(alpha: 0.0)
+        seed.alphaSpeed = 2.5
+        seeds.append(seed)
+    }
+    let layer = CAEmitterLayer()
+    layer.emitterCells = seeds
+    layer.emitterShape = .rectangle
+    layer.emitterMode = .surface
+    layer.frame = CGRect(origin: CGPoint(), size: size)
+    layer.emitterPosition = CGPoint(x: size.width / 2.0, y: size.height / 2.0)
+    layer.emitterSize = size
+    return layer
 }
 
 private func ilvLayoutEmitter(_ layer: CAEmitterLayer, effect: IlvChatEffect, size: CGSize) {
@@ -205,30 +270,18 @@ private func ilvLayoutEmitter(_ layer: CAEmitterLayer, effect: IlvChatEffect, si
     CATransaction.commit()
 }
 
-/// How long the emitter has to run before the screen looks the way it does in the middle of the
-/// effect: the time the slowest typical particle needs to cross the screen, or one lifetime for
-/// effects that appear anywhere on it.
-private func ilvWarmUpTime(_ effect: IlvChatEffect, cells: [CAEmitterCell], height: CGFloat) -> CFTimeInterval {
-    var result: CFTimeInterval = 0.0
-    for cell in cells {
-        let lifetime = CFTimeInterval(cell.lifetime + cell.lifetimeRange)
-        switch effect {
-        case .stars, .fireflies:
-            result = max(result, lifetime)
-        default:
-            let velocity = max(1.0, Double(cell.velocity - cell.velocityRange * 0.5))
-            let acceleration = abs(Double(cell.yAcceleration))
-            let distance = Double(height) + 32.0
-            let time: Double
-            if acceleration > 0.01 {
-                time = (-velocity + (velocity * velocity + 2.0 * acceleration * distance).squareRoot()) / acceleration
-            } else {
-                time = distance / velocity
-            }
-            result = max(result, min(lifetime, time))
-        }
+/// How long a typical particle of the cell needs to cross the screen, at most its lifetime.
+private func ilvCrossingTime(_ cell: CAEmitterCell, distance: CGFloat) -> Double {
+    let lifetime = Double(cell.lifetime)
+    let velocity = max(1.0, Double(cell.velocity))
+    let acceleration = abs(Double(cell.yAcceleration))
+    let time: Double
+    if acceleration > 0.01 {
+        time = (-velocity + (velocity * velocity + 2.0 * acceleration * Double(distance)).squareRoot()) / acceleration
+    } else {
+        time = Double(distance) / velocity
     }
-    return min(result, 60.0)
+    return min(lifetime, time)
 }
 
 /// Makes a cell move `factor` times faster with the same number of particles on screen.
