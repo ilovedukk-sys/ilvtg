@@ -9,6 +9,7 @@ import TelegramCore
 import TelegramPresentationData
 import UndoUI
 import SettingsUI
+import PeerInfoData
 
 /// Icon of the "ilvtg" row in the main Settings list (edit "settings-row").
 let ilvSettingsRowIcon: UIImage = ilvSettingsIcon
