@@ -7,6 +7,7 @@ on:
       - src/**
       - ci/**
       - '!ci/inspect_ipa.py'
+      - '!ci/release.py'
       - app.json
       - upstream.json
       - .github/workflows/ios.yml
