@@ -1350,8 +1350,8 @@ private func ilvPreviewMessages(_ category: IlvCategory, strings: IlvStrings, pr
 private func ilvRootEntries(state: IlvPrivacyState) -> [IlvPrivacyEntry] {
     let strings = IlvStrings()
     var entries: [IlvPrivacyEntry] = []
-    let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
-    entries.append(.hero(0, "ilvtg", version))
+    let telegramVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
+    entries.append(.hero(0, "ilvtg", telegramVersion.isEmpty ? ilvVersion : "\(ilvVersion) · Telegram \(telegramVersion)"))
     entries.append(.header(1, .categories, strings.categoriesHeader))
     var id: Int32 = 2
     for category in IlvCategory.allCases {

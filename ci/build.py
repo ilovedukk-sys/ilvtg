@@ -131,6 +131,7 @@ def main():
 
     manifest = {
         "app": app["display_name"],
+        "ilvtg_version": app.get("version"),
         "bundle_id": info.get("CFBundleIdentifier"),
         "version": info.get("CFBundleShortVersionString"),
         "build": info.get("CFBundleVersion"),
@@ -149,7 +150,7 @@ def main():
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as handle:
-            handle.write(f"## {app['display_name']} {manifest['version']} ({manifest['build']})\n\n")
+            handle.write(f"## {app['display_name']} {manifest['ilvtg_version']} (Telegram {manifest['version']}, build {manifest['build']})\n\n")
             handle.write(f"- IPA: {manifest['ipa_bytes'] / 1024 ** 2:.1f} MiB, unsigned, arm64\n")
             handle.write(f"- Telegram API credentials: {'configured' if has_credentials else '**missing: login will not work**'}\n")
             handle.write(f"- Extensions: {', '.join(extensions) if extensions else 'none'}\n")
