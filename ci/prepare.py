@@ -425,6 +425,43 @@ def chat_tweaks(t: Tree):
            "            }\n"
            "            guard let camera = self.modernCamera, let previewView = self.modernCameraView else {\n")
 
+    # Chat effects: a particle layer (snow, rain, petals...) between the chat wallpaper and the
+    # messages, shown only on the regular chat screen.
+    t.copy("chat-effects-node", ROOT / "src/TelegramUI/IlvChatEffects.swift",
+           "submodules/TelegramUI/Sources/Ilv/IlvChatEffects.swift")
+    f = "submodules/TelegramUI/Sources/ChatControllerNode.swift"
+    t.edit("chat-effects-property", f,
+           "    let historyNodeContainer: HistoryNodeContainer\n",
+           "    let historyNodeContainer: HistoryNodeContainer\n"
+           "    let ilvEffectNode = IlvChatEffectNode()\n")
+    t.edit("chat-effects-insert", f,
+           "        if self.ownsBackgroundNode {\n"
+           "            self.contentContainerNode.contentNode.addSubnode(self.backgroundNode)\n"
+           "        }\n"
+           "        self.contentContainerNode.contentNode.addSubnode(self.historyNodeContainer)\n",
+           "        if self.ownsBackgroundNode {\n"
+           "            self.contentContainerNode.contentNode.addSubnode(self.backgroundNode)\n"
+           "            self.contentContainerNode.contentNode.addSubnode(self.ilvEffectNode)\n"
+           "        }\n"
+           "        self.contentContainerNode.contentNode.addSubnode(self.historyNodeContainer)\n")
+    # Leaving the overlay presentation puts the wallpaper and the history back; keep the effect
+    # between them.
+    t.edit("chat-effects-reinsert", f,
+           "                    self.contentContainerNode.contentNode.insertSubnode(self.historyNodeContainer, aboveSubnode: self.backgroundNode)\n",
+           "                    self.contentContainerNode.contentNode.insertSubnode(self.historyNodeContainer, aboveSubnode: self.backgroundNode)\n"
+           "                    self.contentContainerNode.contentNode.insertSubnode(self.ilvEffectNode, aboveSubnode: self.backgroundNode)\n")
+    t.edit("chat-effects-layout", f,
+           "        if self.ownsBackgroundNode {\n"
+           "            transition.updateFrame(node: self.backgroundNode, frame: wallpaperBounds)\n",
+           "        if self.ownsBackgroundNode {\n"
+           "            transition.updateFrame(node: self.backgroundNode, frame: wallpaperBounds)\n"
+           "            var ilvEffectVisible = false\n"
+           "            if case .standard(.default) = self.chatPresentationInterfaceState.mode, self.containerNode == nil {\n"
+           "                ilvEffectVisible = true\n"
+           "            }\n"
+           "            transition.updateFrame(node: self.ilvEffectNode, frame: wallpaperBounds)\n"
+           "            self.ilvEffectNode.update(size: wallpaperBounds.size, isVisible: ilvEffectVisible)\n")
+
     # No link previews: a link being typed is not sent to Telegram (messages.getWebPagePreview),
     # and text messages go out with no_webpage, so the server builds no preview either.
     t.edit("no-link-previews-typing", "submodules/TelegramUI/Sources/ChatInterfaceStateContextQueries.swift",

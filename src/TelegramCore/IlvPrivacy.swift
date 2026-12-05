@@ -1175,3 +1175,28 @@ public func ilvDisplayedReactions(attributes: [MessageAttribute], isTags: Bool) 
     }
     return mergedMessageReactions(attributes: attributes, isTags: isTags)
 }
+
+// MARK: - Chat effects
+
+/// Particles over the chat wallpaper, behind the messages (Settings → ilvtg → Appearance →
+/// Chat Effects). Drawn by IlvChatEffectNode in TelegramUI.
+public enum IlvChatEffect: String, CaseIterable {
+    case off
+    case snow
+    case rain
+    case petals
+    case leaves
+    case hearts
+    case stars
+
+    private static let defaultsKey = "ilvtg.chatEffect"
+
+    public static var current: IlvChatEffect {
+        get {
+            return IlvChatEffect(rawValue: IlvStore.shared.string(forKey: defaultsKey) ?? "") ?? .off
+        }
+        set {
+            IlvStore.shared.set(newValue.rawValue, forKey: defaultsKey)
+        }
+    }
+}
