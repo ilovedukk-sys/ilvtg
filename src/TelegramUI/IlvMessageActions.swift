@@ -1,6 +1,7 @@
 // ilvtg — extra items in the message context menu: the edit history of a message, reading the
 // chat on demand while ghost mode is on for it, saving view-once media and voice messages,
-// translation on the device and hiding the messages of a group member.
+// translation on the device, hiding the messages of a group member and deleting all of your own
+// messages in a group.
 // Copied into submodules/TelegramUI/Sources/Ilv/ by ci/prepare.py and added to the menu by the
 // edit "message-context-actions".
 
@@ -125,6 +126,27 @@ func ilvMessageContextActions(context: AccountContext, message: EngineRawMessage
         })))
     }
 
+    if !message.flags.contains(.Incoming), message.id.namespace == Namespaces.Message.Cloud, ilvIsGroupChat(message) {
+        items.append(.action(ContextMenuActionItem(text: strings.t("Удалить все мои сообщения здесь", "Delete all my messages here"), textColor: .destructive, icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor)
+        }, action: { _, f in
+            f(.default)
+            let peerId = message.id.peerId
+            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+            controllerInteraction.presentController(textAlertController(context: context, title: strings.t("Удалить все ваши сообщения?", "Delete all your messages?"), text: strings.t("Все сообщения, которые вы отправили в эту группу, будут удалены у всех участников. Отменить это нельзя.", "Every message you sent to this group will be deleted for everyone. This can't be undone."), actions: [
+                TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                TextAlertAction(type: .destructiveAction, title: strings.t("Удалить", "Delete"), action: {
+                    controllerInteraction.displayUndo(.info(title: nil, text: strings.t("Ищу ваши сообщения…", "Looking for your messages…"), timeout: nil, customUndoText: nil))
+                    let _ = (ilvDeleteOwnMessages(context: context, peerId: peerId)
+                    |> deliverOnMainQueue).startStandalone(next: { count in
+                        let text = count == 0 ? strings.t("Ваших сообщений здесь не найдено", "No messages of yours found here") : strings.t("Удалено сообщений: \(count)", "Messages deleted: \(count)")
+                        controllerInteraction.displayUndo(.info(title: nil, text: text, timeout: nil, customUndoText: nil))
+                    })
+                })
+            ]), nil)
+        })))
+    }
+
     if let file = message.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile, file.isVoice {
         items.append(.action(ContextMenuActionItem(text: strings.t("Сохранить как M4A", "Save as M4A"), icon: { theme in
             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor)
@@ -135,6 +157,51 @@ func ilvMessageContextActions(context: AccountContext, message: EngineRawMessage
     }
 
     return items
+}
+
+private func ilvIsGroupChat(_ message: EngineRawMessage) -> Bool {
+    let peerId = message.id.peerId
+    if peerId.namespace == Namespaces.Peer.CloudGroup {
+        return true
+    }
+    if peerId.namespace == Namespaces.Peer.CloudChannel, let channel = message.peers[peerId] as? TelegramChannel, case .group = channel.info {
+        return true
+    }
+    return false
+}
+
+/// Finds every message this account sent to the chat with the server search (old messages are
+/// often not in the local history, and a group upgraded from a basic group is searched too) and
+/// deletes them for everyone. Returns how many were deleted.
+private func ilvDeleteOwnMessages(context: AccountContext, peerId: EnginePeer.Id) -> Signal<Int, NoError> {
+    let accountPeerId = context.account.peerId
+    let location: SearchMessagesLocation = .peer(peerId: peerId, fromId: accountPeerId, tags: nil, reactions: nil, threadId: nil, minDate: nil, maxDate: nil)
+    func collect(state: SearchMessagesState?, found: Set<EngineMessage.Id>, page: Int) -> Signal<Set<EngineMessage.Id>, NoError> {
+        return context.engine.messages.searchMessages(location: location, query: "", state: state, limit: 100)
+        |> take(1)
+        |> mapToSignal { result, nextState -> Signal<Set<EngineMessage.Id>, NoError> in
+            var updated = found
+            for message in result.messages where message.id.namespace == Namespaces.Message.Cloud && message.author?.id == accountPeerId {
+                updated.insert(message.id)
+            }
+            // Stop when the server has nothing more, or when a page brought nothing new.
+            if result.completed || (page > 0 && updated.count == found.count) || page >= 500 {
+                return .single(updated)
+            }
+            return collect(state: nextState, found: updated, page: page + 1)
+        }
+    }
+    return collect(state: nil, found: Set(), page: 0)
+    |> mapToSignal { ids -> Signal<Int, NoError> in
+        if ids.isEmpty {
+            return .single(0)
+        }
+        return context.engine.messages.deleteMessagesInteractively(messageIds: Array(ids), type: .forEveryone)
+        |> take(1)
+        |> map { _ -> Int in
+            return ids.count
+        }
+    }
 }
 
 /// Downloads the voice message if needed, converts it from Opus to AAC and opens the share sheet

@@ -345,6 +345,113 @@ def chat_tweaks(t: Tree):
            "            let isFrontPosition = \"\".isEmpty\n",
            "            let isFrontPosition = !IlvPrivacy.isEnabled(.rearCameraVideoMessages)\n")
 
+    # Attach-menu camera on tap: the camera cell does not start the camera when the menu opens.
+    # The chat camera (Telegram 13.5) is created only when the cell is tapped; the legacy cell
+    # (used when Telegram's kill switch is set) starts its preview only after the first tap.
+    f = "submodules/MediaPickerUI/Sources/MediaPickerScreen.swift"
+    t.edit("attach-camera-state", f,
+           "        fileprivate var modernCamera: CameraProtocol?\n",
+           "        fileprivate var modernCamera: CameraProtocol?\n"
+           "        fileprivate var ilvDeferredChatCamera: (() -> CameraProtocol)?\n"
+           "        fileprivate var ilvLegacyCameraOpened = false\n")
+    t.edit("attach-camera-legacy-preview", f,
+           "                let enableAnimations = self.controller?.context.sharedContext.energyUsageSettings.fullTranslucency ?? true\n",
+           "                let enableAnimations = (self.controller?.context.sharedContext.energyUsageSettings.fullTranslucency ?? true) && !IlvPrivacy.isEnabled(.attachCameraOnTap)\n")
+    t.edit("attach-camera-legacy-opened", f,
+           "                        strongSelf.dismissInput()\n"
+           "                        strongSelf.controller?.openCamera?(strongSelf.cameraView)\n",
+           "                        strongSelf.dismissInput()\n"
+           "                        strongSelf.ilvLegacyCameraOpened = true\n"
+           "                        strongSelf.controller?.openCamera?(strongSelf.cameraView)\n")
+    t.edit("attach-camera-legacy-resume", f,
+           "            if let cameraView = self.cameraView {\n"
+           "                if isCameraActive {\n"
+           "                    cameraView.resumePreview()\n",
+           "            if let cameraView = self.cameraView {\n"
+           "                if isCameraActive && (self.ilvLegacyCameraOpened || !IlvPrivacy.isEnabled(.attachCameraOnTap)) {\n"
+           "                    cameraView.resumePreview()\n")
+    t.edit("attach-camera-live-preview", f,
+           "                let enableAnimations = controller.context.sharedContext.energyUsageSettings.fullTranslucency\n"
+           "                self.modernCameraHasLivePreview = enableAnimations\n",
+           "                let ilvCameraOnTap = IlvPrivacy.isEnabled(.attachCameraOnTap)\n"
+           "                let enableAnimations = controller.context.sharedContext.energyUsageSettings.fullTranslucency && !ilvCameraOnTap\n"
+           "                self.modernCameraHasLivePreview = enableAnimations\n")
+    t.edit("attach-camera-deferred", f,
+           "                let camera = cameraImpl.makeCamera(\n"
+           "                    configuration: Camera.Configuration(\n"
+           "                        preset: .hd1920x1080,\n"
+           "                        position: .back,\n"
+           "                        isDualEnabled: false,\n"
+           "                        audio: false,\n"
+           "                        photo: true,\n"
+           "                        metadata: true,\n"
+           "                        captureMode: .photo\n"
+           "                    ),\n"
+           "                    previewView: cameraPreviewView,\n"
+           "                    secondaryPreviewView: nil\n"
+           "                )\n"
+           "                self.modernCamera = camera\n"
+           "            case .editorCamera:\n",
+           "                let makeChatCamera: () -> CameraProtocol = {\n"
+           "                    return cameraImpl.makeCamera(\n"
+           "                        configuration: Camera.Configuration(\n"
+           "                            preset: .hd1920x1080,\n"
+           "                            position: .back,\n"
+           "                            isDualEnabled: false,\n"
+           "                            audio: false,\n"
+           "                            photo: true,\n"
+           "                            metadata: true,\n"
+           "                            captureMode: .photo\n"
+           "                        ),\n"
+           "                        previewView: cameraPreviewView,\n"
+           "                        secondaryPreviewView: nil\n"
+           "                    )\n"
+           "                }\n"
+           "                if ilvCameraOnTap {\n"
+           "                    // ilvtg: the camera starts itself when created, so it is created on the first tap.\n"
+           "                    self.ilvDeferredChatCamera = makeChatCamera\n"
+           "                } else {\n"
+           "                    self.modernCamera = makeChatCamera()\n"
+           "                }\n"
+           "            case .editorCamera:\n")
+    t.edit("attach-camera-create-on-tap", f,
+           "        @objc private func cameraTapped() {\n"
+           "            guard let camera = self.modernCamera, let previewView = self.modernCameraView else {\n",
+           "        @objc private func cameraTapped() {\n"
+           "            if self.modernCamera == nil, !self.openingMedia, let makeCamera = self.ilvDeferredChatCamera {\n"
+           "                self.ilvDeferredChatCamera = nil\n"
+           "                self.modernCamera = makeCamera()\n"
+           "            }\n"
+           "            guard let camera = self.modernCamera, let previewView = self.modernCameraView else {\n")
+
+    # No link previews: a link being typed is not sent to Telegram (messages.getWebPagePreview),
+    # and text messages go out with no_webpage, so the server builds no preview either.
+    t.edit("no-link-previews-typing", "submodules/TelegramUI/Sources/ChatInterfaceStateContextQueries.swift",
+           "func urlPreviewStateForInputText(_ inputText: NSAttributedString?, context: AccountContext, currentQuery: UrlPreviewState?, forPeerId: EnginePeer.Id?) -> (UrlPreviewState?, Signal<(TelegramMediaWebpage?) -> (TelegramMediaWebpage, String)?, NoError>)? {\n",
+           "func urlPreviewStateForInputText(_ inputText: NSAttributedString?, context: AccountContext, currentQuery: UrlPreviewState?, forPeerId: EnginePeer.Id?) -> (UrlPreviewState?, Signal<(TelegramMediaWebpage?) -> (TelegramMediaWebpage, String)?, NoError>)? {\n"
+           "    if IlvPrivacy.isEnabled(.noLinkPreviews) {\n"
+           "        // ilvtg: the link is not sent to Telegram for a preview.\n"
+           "        if currentQuery != nil {\n"
+           "            return (nil, .single({ _ in return nil }))\n"
+           "        } else {\n"
+           "            return nil\n"
+           "        }\n"
+           "    }\n")
+    t.edit("no-link-previews-send", CORE + "State/PendingMessageManager.swift",
+           "                    case .text:\n"
+           "                        if bubbleUpEmojiOrStickersets {\n",
+           "                    case .text:\n"
+           "                        if IlvPrivacy.isEnabled(.noLinkPreviews) {\n"
+           "                            // ilvtg: no_webpage, Telegram builds no link preview.\n"
+           "                            flags |= Int32(1 << 1)\n"
+           "                        }\n"
+           "                        if bubbleUpEmojiOrStickersets {\n")
+    t.edit("no-link-previews-edit", CORE + "PendingMessages/RequestEditMessage.swift",
+           "                if disableUrlPreview {\n"
+           "                    flags |= Int32(1 << 1)\n",
+           "                if disableUrlPreview || (IlvPrivacy.isEnabled(.noLinkPreviews) && webpagePreviewAttribute == nil) {\n"
+           "                    flags |= Int32(1 << 1)\n")
+
 
 def message_keeping(t: Tree):
     # Deleted by the other side: keep the message, remember it as deleted.

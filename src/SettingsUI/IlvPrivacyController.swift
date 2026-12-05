@@ -291,6 +291,10 @@ public struct IlvStrings {
             return t("Скрыть реакции под сообщениями", "Hide reactions under messages")
         case .rearCameraVideoMessages:
             return t("Кружки с задней камеры", "Video messages from the rear camera")
+        case .attachCameraOnTap:
+            return t("Камера в «скрепке» по нажатию", "Attach-menu camera on tap only")
+        case .noLinkPreviews:
+            return t("Без превью ссылок", "No link previews")
         }
     }
 
@@ -407,8 +411,8 @@ public struct IlvStrings {
     var privacyToolsHeader: String { return t("ПРИВАТНОСТЬ", "PRIVACY") }
     var privacyToolsFooter: String {
         return t(
-            "Ссылки: из отправляемых и открываемых ссылок убираются метки слежки — utm_*, fbclid, gclid, si= у YouTube и Spotify и подобные. Метаданные: у фото и видео, отправленных файлом (из галереи «как файл» или из «Файлов»), удаляются геопозиция, модель телефона и дата съёмки; сжатые фото Telegram и так отправляет без них. Тревожный жест: встряхните телефон — открытый чат закроется, а приложение заблокируется код-паролем (если он задан). Очистка кэша удаляет загруженные фото, видео, файлы и голосовые через несколько секунд после запуска; медиа сохранённых удалённых сообщений остаются. В переключателе приложений вместо переписки виден логотип. Скрытые чаты пропадают из списка чатов и открываются только отсюда после Face ID. Черновики только на телефоне: недописанный текст не отправляется на серверы Telegram и не появится на других устройствах; черновики, уже сохранённые в облаке раньше, удаляются в Конфиденциальность → Управление данными → «Удалить облачные черновики».",
-            "Links: tracking parameters — utm_*, fbclid, gclid, YouTube and Spotify si= and the like — are removed from links you send and open. Metadata: photos and videos sent as files (from the gallery \"as file\" or from Files) lose their location, phone model and capture date; Telegram already sends compressed photos without them. Panic gesture: shake the phone to close the open chat and lock the app with the passcode (if one is set). Cache cleanup removes downloaded photos, videos, files and voice messages a few seconds after launch; the media of kept deleted messages stays. The app switcher shows the logo instead of your chats. Hidden chats disappear from the chat list and open only from here after Face ID. Drafts on this phone: unfinished text is not sent to Telegram's servers and does not appear on your other devices; drafts already in the cloud are removed in Privacy and Security → Data Settings → Delete All Cloud Drafts."
+            "Ссылки: из отправляемых и открываемых ссылок убираются метки слежки — utm_*, fbclid, gclid, si= у YouTube и Spotify и подобные. Метаданные: у фото и видео, отправленных файлом (из галереи «как файл» или из «Файлов»), удаляются геопозиция, модель телефона и дата съёмки; сжатые фото Telegram и так отправляет без них. Тревожный жест: встряхните телефон — открытый чат закроется, а приложение заблокируется код-паролем (если он задан). Очистка кэша удаляет загруженные фото, видео, файлы и голосовые через несколько секунд после запуска; медиа сохранённых удалённых сообщений остаются. В переключателе приложений вместо переписки виден логотип. Скрытые чаты пропадают из списка чатов и открываются только отсюда после Face ID. Черновики только на телефоне: недописанный текст не отправляется на серверы Telegram и не появится на других устройствах; черновики, уже сохранённые в облаке раньше, удаляются в Конфиденциальность → Управление данными → «Удалить облачные черновики». Камера в «скрепке» включается только после нажатия на неё, а не при открытии меню вложений; до этого в ячейке камеры заставка. Без превью ссылок: ссылка, которую вы пишете, не уходит в Telegram за превью ещё до отправки, а сообщения со ссылками отправляются без превью.",
+            "Links: tracking parameters — utm_*, fbclid, gclid, YouTube and Spotify si= and the like — are removed from links you send and open. Metadata: photos and videos sent as files (from the gallery \"as file\" or from Files) lose their location, phone model and capture date; Telegram already sends compressed photos without them. Panic gesture: shake the phone to close the open chat and lock the app with the passcode (if one is set). Cache cleanup removes downloaded photos, videos, files and voice messages a few seconds after launch; the media of kept deleted messages stays. The app switcher shows the logo instead of your chats. Hidden chats disappear from the chat list and open only from here after Face ID. Drafts on this phone: unfinished text is not sent to Telegram's servers and does not appear on your other devices; drafts already in the cloud are removed in Privacy and Security → Data Settings → Delete All Cloud Drafts. The attach-menu camera starts only when you tap it, not when the attachment menu opens; until then its cell shows a placeholder. No link previews: a link you are typing is not sent to Telegram for a preview before you send it, and messages with links go out without a preview."
         )
     }
     var spyExtrasHeader: String { return t("ДОПОЛНИТЕЛЬНО", "EXTRAS") }
@@ -1585,6 +1589,8 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.toggle(504, .privacyTools, .clearCacheOnLaunch, strings.label(.clearCacheOnLaunch), state.value(.clearCacheOnLaunch)))
     entries.append(.toggle(505, .privacyTools, .appSwitcherShield, strings.label(.appSwitcherShield), state.value(.appSwitcherShield)))
     entries.append(.toggle(507, .privacyTools, .localDrafts, strings.label(.localDrafts), state.value(.localDrafts)))
+    entries.append(.toggle(508, .privacyTools, .attachCameraOnTap, strings.label(.attachCameraOnTap), state.value(.attachCameraOnTap)))
+    entries.append(.toggle(509, .privacyTools, .noLinkPreviews, strings.label(.noLinkPreviews), state.value(.noLinkPreviews)))
     entries.append(.action(506, .privacyTools, .openHiddenChats, strings.t("Скрытые чаты…", "Hidden chats…")))
     entries.append(.footer(519, .privacyTools, strings.privacyToolsFooter))
 

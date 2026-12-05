@@ -113,6 +113,12 @@ public enum IlvPrivacyOption: String, CaseIterable {
     case hideReactions
     /// Video messages start with the rear camera.
     case rearCameraVideoMessages
+    /// The camera cell in the attach menu stays off until you tap it: the camera is not started
+    /// just because the menu was opened.
+    case attachCameraOnTap
+    /// Links you type are not sent to Telegram for a preview, and text messages go out with
+    /// no_webpage, so Telegram does not build a preview for them either.
+    case noLinkPreviews
 
     public var defaultValue: Bool {
         switch self {
@@ -120,7 +126,7 @@ public enum IlvPrivacyOption: String, CaseIterable {
             return true
         case .ghostInPrivateChats, .ghostInGroups:
             return true
-        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .ghostReadAfterSend, .ghostReadAfterReaction, .ghostSilentSend, .ghostStoryWarning, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .developerStats, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers, .localDrafts, .hideReactions, .rearCameraVideoMessages:
+        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .ghostReadAfterSend, .ghostReadAfterReaction, .ghostSilentSend, .ghostStoryWarning, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .developerStats, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers, .localDrafts, .hideReactions, .rearCameraVideoMessages, .attachCameraOnTap, .noLinkPreviews:
             return false
         }
     }
