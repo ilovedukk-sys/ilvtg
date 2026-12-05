@@ -1093,32 +1093,12 @@ public enum IlvGhostRead {
         IlvStore.shared.set(values, forKey: key)
     }
 
-    private final class Throttle: @unchecked Sendable {
-        let lock = NSLock()
-        var applied: [PeerId: [Double]] = [:]
-    }
-    private static let throttle = Throttle()
-
-    /// Lets Postbox ask for the kept mark (edit "ghost-read-floor-hook"). If a chat's mark is
-    /// applied again and again within a minute (the server and the device keep disagreeing, for
-    /// example over a gap in the history), the server's state wins for now instead of looping.
+    /// Lets Postbox ask for the kept mark (edit "ghost-read-floor-hook"). Postbox puts the mark back
+    /// without asking the server again (edit "ghost-read-floor-apply"), so nothing loops.
     public static func install() {
         if postboxIncomingReadFloor == nil {
             postboxIncomingReadFloor = { peerId in
-                guard let value = IlvGhostRead.floor(peerId) else {
-                    return nil
-                }
-                let now = CFAbsoluteTimeGetCurrent()
-                throttle.lock.lock()
-                defer { throttle.lock.unlock() }
-                var times = (throttle.applied[peerId] ?? []).filter { now - $0 < 60.0 }
-                if times.count >= 5 {
-                    throttle.applied[peerId] = times
-                    return nil
-                }
-                times.append(now)
-                throttle.applied[peerId] = times
-                return value
+                return IlvGhostRead.floor(peerId)
             }
         }
     }

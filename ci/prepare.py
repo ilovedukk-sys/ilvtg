@@ -199,8 +199,19 @@ def privacy_layer(t: Tree):
     ghost(t, "ghost-read-thread", "TelegramEngine/Messages/ReplyThreadHistory.swift", "messages.readDiscussion", read, "peerId")
     ghost(t, "ghost-contents-live", "State/AccountViewTracker.swift", "messages.readMessageContents", read, "peerId")
     ghost(t, "ghost-contents-live-channel", "State/AccountViewTracker.swift", "channels.readMessageContents", read, "peerId")
-    ghost(t, "ghost-contents-mentions", "State/ManagedConsumePersonalMessagesActions.swift", "messages.readMessageContents", read, "id.peerId", count=2)
-    ghost(t, "ghost-contents-mentions-channel", "State/ManagedConsumePersonalMessagesActions.swift", "channels.readMessageContents", read, "id.peerId", count=2)
+    # Mentions only: the same file also marks the reactions and poll votes on your own messages
+    # as seen. That mark is private (nobody is told) and is left to reach the server, or the
+    # reaction badge comes back every time the server's counters are reloaded.
+    t.edit("ghost-contents-mentions", CORE + "State/ManagedConsumePersonalMessagesActions.swift",
+           "        return network.request(Api.functions.messages.readMessageContents(id: [id.id]))\n"
+           "            |> map(Optional.init)\n",
+           "        return network.ilvGhostRequest(.readReceipts, id.peerId, Api.functions.messages.readMessageContents(id: [id.id]))\n"
+           "            |> map(Optional.init)\n")
+    t.edit("ghost-contents-mentions-channel", CORE + "State/ManagedConsumePersonalMessagesActions.swift",
+           "            return network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id]))\n"
+           "                |> `catch` { _ -> Signal<Api.Bool, NoError> in\n",
+           "            return network.ilvGhostRequest(.readReceipts, id.peerId, Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id]))\n"
+           "                |> `catch` { _ -> Signal<Api.Bool, NoError> in\n")
     ghost(t, "ghost-contents", "State/ManagedSynchronizeConsumeMessageContentsOperations.swift", "messages.readMessageContents", read, "peerId")
     ghost(t, "ghost-contents-channel", "State/ManagedSynchronizeConsumeMessageContentsOperations.swift", "channels.readMessageContents", read, "peerId")
     ghost(t, "ghost-contents-unseen", "State/ManagedSynchronizeMarkAllUnseenPersonalMessagesOperations.swift", "messages.readMessageContents", read, "peerId")
@@ -1362,12 +1373,27 @@ def spy_features(t: Tree):
            "                    continue\n"
            "                }\n"
            "                for (namespace, state) in namespaces {\n"
-           "                    if case let .idBased(maxIncomingReadId, _, _, _, _) = state, maxIncomingReadId < maxId {\n"
-           "                        self.postbox?.applyIncomingReadMaxId(MessageId(peerId: peerId, namespace: namespace, id: maxId))\n"
+           "                    if case let .idBased(maxIncomingReadId, _, _, _, markedUnread) = state, !markedUnread, maxIncomingReadId < maxId {\n"
+           "                        self.postbox?.ilvApplyIncomingReadFloor(MessageId(peerId: peerId, namespace: namespace, id: maxId))\n"
            "                    }\n"
            "                }\n"
            "            }\n"
            "        }\n"
+           "    }\n")
+    # The kept mark goes back without asking for another check against the server: the server
+    # still counts those messages unread, so the check would bring the old state back, the mark
+    # would be applied again, and so on.
+    t.edit("ghost-read-floor-apply", "submodules/Postbox/Sources/Postbox.swift",
+           "    fileprivate func applyIncomingReadMaxId(_ messageId: MessageId) {\n"
+           "        self.messageHistoryTable.applyIncomingReadMaxId(messageId, operationsByPeerId: &self.currentOperationsByPeerId, updatedPeerReadStateOperations: &self.currentUpdatedSynchronizeReadStateOperations)\n"
+           "    }\n",
+           "    fileprivate func applyIncomingReadMaxId(_ messageId: MessageId) {\n"
+           "        self.messageHistoryTable.applyIncomingReadMaxId(messageId, operationsByPeerId: &self.currentOperationsByPeerId, updatedPeerReadStateOperations: &self.currentUpdatedSynchronizeReadStateOperations)\n"
+           "    }\n"
+           "\n"
+           "    fileprivate func ilvApplyIncomingReadFloor(_ messageId: MessageId) {\n"
+           "        self.messageHistoryTable.applyIncomingReadMaxId(messageId, operationsByPeerId: &self.currentOperationsByPeerId, updatedPeerReadStateOperations: &self.currentUpdatedSynchronizeReadStateOperations)\n"
+           "        self.synchronizeReadStateTable.set(messageId.peerId, operation: nil, operations: &self.currentUpdatedSynchronizeReadStateOperations)\n"
            "    }\n")
     t.append("ghost-read-floor-var", "submodules/Postbox/Sources/Postbox.swift",
              "\n/// ilvtg: the read mark kept on this device for a chat read in ghost mode (set by TelegramCore).\n"
