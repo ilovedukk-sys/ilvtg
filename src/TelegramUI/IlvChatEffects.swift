@@ -6,8 +6,9 @@
 // instead (edit "app-effects-attach").
 //
 // The particles are a CAEmitterLayer, drawn by Core Animation on the GPU. The effect stays off in
-// Low Power Mode and with Reduce Motion. It starts already in full swing: a second emitter scatters
-// the first particles over the whole screen at once, instead of waiting for them to cross it.
+// Low Power Mode and with Reduce Motion. It starts already in full swing: the particles a running
+// effect has on screen appear all over it at once, as ordinary layers that cross the screen once,
+// instead of waiting for the emitter's first particles to arrive from the edge.
 
 import Foundation
 import UIKit
@@ -134,7 +135,7 @@ private final class IlvEffectObserver {
 private final class IlvEffectRenderer {
     private weak var host: CALayer?
     private var emitter: CAEmitterLayer?
-    private var seed: CAEmitterLayer?
+    private var seed: CALayer?
     private var configuration = ""
 
     init(host: CALayer) {
@@ -171,7 +172,8 @@ private final class IlvEffectRenderer {
         guard let host = self.host else {
             return
         }
-        let cells = ilvEmitterCells(effect, width: size.width, speed: CGFloat(speed.factor), look: look)
+        let particles = ilvEmitterCells(effect, width: size.width, speed: CGFloat(speed.factor), look: look)
+        let cells = particles.map { $0.cell }
         if cells.isEmpty {
             return
         }
@@ -183,65 +185,129 @@ private final class IlvEffectRenderer {
         host.addSublayer(emitter)
         self.emitter = emitter
 
-        // The particles a running effect would already have on screen, scattered over it in one
-        // short burst. They fade in, then fall (or rise) like the rest.
-        if let seed = ilvSeedEmitter(effect, cells: cells, size: size) {
-            seed.birthRate = amount.factor
+        // The particles a running effect would already have on screen. They fade in, cross the
+        // screen once and are then removed with their layer.
+        if let seeded = ilvSeedLayer(effect, particles: particles, amount: amount.factor, size: size) {
+            let seed = seeded.0
             host.addSublayer(seed)
             self.seed = seed
-            DispatchQueue.main.asyncAfter(deadline: .now() + ilvSeedBurst, execute: { [weak seed] in
-                seed?.birthRate = 0.0
+            DispatchQueue.main.asyncAfter(deadline: .now() + seeded.1 + 1.0, execute: { [weak seed] in
+                seed?.removeFromSuperlayer()
             })
         }
     }
 }
 
-/// How long the seed emitter emits.
-private let ilvSeedBurst: Double = 0.3
+/// An emitter cell with the image it draws and, for confetti, the color that tints it.
+private struct IlvParticle {
+    let cell: CAEmitterCell
+    let image: UIImage?
+    let tint: UIColor?
+}
 
-/// An emitter over the whole screen that scatters, at once, the particles that a falling or rising
-/// effect has on screen while it runs. Nil for effects that appear anywhere on the screen anyway.
-private func ilvSeedEmitter(_ effect: IlvChatEffect, cells: [CAEmitterCell], size: CGSize) -> CAEmitterLayer? {
+/// The particles a falling or rising effect has on screen while it runs, as plain layers scattered
+/// over the whole screen. Each one fades in and crosses the rest of the screen once, at its cell's
+/// speed and drift. Nil for effects whose particles appear anywhere on the screen anyway. The second
+/// value is how long the longest crossing takes.
+private func ilvSeedLayer(_ effect: IlvChatEffect, particles: [IlvParticle], amount: Float, size: CGSize) -> (CALayer, Double)? {
+    let rising: Bool
     switch effect {
-    case .snow, .petals, .leaves, .hearts, .confetti:
-        break
+    case .snow, .petals, .leaves, .confetti:
+        rising = false
+    case .hearts:
+        rising = true
     case .off, .rain, .stars, .fireflies:
         return nil
     }
-    var seeds: [CAEmitterCell] = []
-    for cell in cells {
+    let container = CALayer()
+    container.frame = CGRect(origin: CGPoint(), size: size)
+    var longest: Double = 0.0
+
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    for particle in particles {
+        let cell = particle.cell
+        guard let image = particle.image, let cgImage = image.cgImage else {
+            continue
+        }
         // While running, about birthRate × (time to cross the screen) particles are on it.
-        let count = Double(cell.birthRate) * ilvCrossingTime(cell, distance: size.height)
-        let seed = CAEmitterCell()
-        seed.contents = cell.contents
-        seed.contentsScale = cell.contentsScale
-        seed.birthRate = Float(count / ilvSeedBurst)
-        seed.lifetime = cell.lifetime
-        seed.lifetimeRange = cell.lifetimeRange
-        seed.velocity = cell.velocity
-        seed.velocityRange = cell.velocityRange
-        seed.xAcceleration = cell.xAcceleration
-        seed.yAcceleration = cell.yAcceleration
-        seed.emissionLongitude = cell.emissionLongitude
-        seed.emissionRange = cell.emissionRange
-        seed.scale = cell.scale
-        seed.scaleRange = cell.scaleRange
-        seed.spin = cell.spin
-        seed.spinRange = cell.spinRange
-        seed.alphaRange = cell.alphaRange
-        // Transparent at first, fully visible after about half a second.
-        seed.color = (cell.color ?? UIColor.white.cgColor).copy(alpha: 0.0)
-        seed.alphaSpeed = 2.5
-        seeds.append(seed)
+        let expected = Double(cell.birthRate) * Double(amount) * ilvCrossingTime(cell, distance: size.height)
+        let count = min(400, Int(expected.rounded()))
+        if count <= 0 {
+            continue
+        }
+        for _ in 0 ..< count {
+            let scale = max(0.1, cell.scale + CGFloat.random(in: -cell.scaleRange ... cell.scaleRange))
+            let side = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let layer = CALayer()
+            layer.bounds = CGRect(origin: CGPoint(), size: side)
+            if let tint = particle.tint {
+                layer.backgroundColor = tint.cgColor
+                layer.cornerRadius = abs(side.width - side.height) < 0.5 ? side.width / 2.0 : 1.0
+            } else {
+                layer.contents = cgImage
+                layer.contentsScale = image.scale
+            }
+
+            let start = CGPoint(x: CGFloat.random(in: 0.0 ... size.width), y: CGFloat.random(in: 0.0 ... size.height))
+            let speed = max(8.0, cell.velocity + CGFloat.random(in: -cell.velocityRange ... cell.velocityRange) * 0.5)
+            let angle = CGFloat.random(in: -cell.emissionRange ... cell.emissionRange)
+            let margin = max(side.width, side.height) + 10.0
+            let endY = rising ? -margin : size.height + margin
+            // As long as the emitter's particles take for that distance, acceleration included.
+            let vertical = max(1.0, speed * cos(angle))
+            let distance = abs(endY - start.y)
+            let acceleration = abs(cell.yAcceleration)
+            let time: CGFloat
+            if acceleration > 0.01 {
+                time = (-vertical + (vertical * vertical + 2.0 * acceleration * distance).squareRoot()) / acceleration
+            } else {
+                time = distance / vertical
+            }
+            let duration = Double(time)
+            let endX = start.x + speed * sin(angle) * time + 0.5 * cell.xAcceleration * time * time
+            let end = CGPoint(x: endX, y: endY)
+            longest = max(longest, duration)
+
+            let startAngle = CGFloat.random(in: 0.0 ... 2.0 * .pi)
+            let endAngle = startAngle + (cell.spin + CGFloat.random(in: -cell.spinRange ... cell.spinRange)) * time
+            let alpha = Float(1.0 - Double.random(in: 0.0 ... Double(cell.alphaRange)))
+
+            layer.position = end
+            layer.transform = CATransform3DMakeRotation(endAngle, 0.0, 0.0, 1.0)
+            layer.opacity = alpha
+
+            let move = CABasicAnimation(keyPath: "position")
+            move.fromValue = NSValue(cgPoint: start)
+            move.toValue = NSValue(cgPoint: end)
+            move.duration = duration
+            move.timingFunction = CAMediaTimingFunction(name: .linear)
+            layer.add(move, forKey: "position")
+
+            if abs(endAngle - startAngle) > 0.01 {
+                let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+                spin.fromValue = startAngle
+                spin.toValue = endAngle
+                spin.duration = duration
+                spin.timingFunction = CAMediaTimingFunction(name: .linear)
+                layer.add(spin, forKey: "rotation")
+            }
+
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.0
+            fade.toValue = alpha
+            fade.duration = 0.5
+            layer.add(fade, forKey: "opacity")
+
+            container.addSublayer(layer)
+        }
     }
-    let layer = CAEmitterLayer()
-    layer.emitterCells = seeds
-    layer.emitterShape = .rectangle
-    layer.emitterMode = .surface
-    layer.frame = CGRect(origin: CGPoint(), size: size)
-    layer.emitterPosition = CGPoint(x: size.width / 2.0, y: size.height / 2.0)
-    layer.emitterSize = size
-    return layer
+    CATransaction.commit()
+
+    if container.sublayers?.isEmpty ?? true {
+        return nil
+    }
+    return (container, longest)
 }
 
 private func ilvLayoutEmitter(_ layer: CAEmitterLayer, effect: IlvChatEffect, size: CGSize) {
@@ -302,14 +368,20 @@ private func ilvApplySpeed(_ cell: CAEmitterCell, factor: CGFloat) {
     cell.scaleSpeed *= factor
 }
 
-private func ilvEmitterCells(_ effect: IlvChatEffect, width: CGFloat, speed: CGFloat, look: IlvChatEffect.SnowLook) -> [CAEmitterCell] {
+private func ilvEmitterCells(_ effect: IlvChatEffect, width: CGFloat, speed: CGFloat, look: IlvChatEffect.SnowLook) -> [IlvParticle] {
     // Particle counts follow the screen width (390 pt is a regular iPhone).
     let density = Float(max(0.5, min(3.0, width / 390.0)))
+
+    var images: [ObjectIdentifier: UIImage] = [:]
+    var tints: [ObjectIdentifier: UIColor] = [:]
 
     func cell(_ image: UIImage?) -> CAEmitterCell {
         let result = CAEmitterCell()
         result.contents = image?.cgImage
         result.contentsScale = image?.scale ?? 1.0
+        if let image = image {
+            images[ObjectIdentifier(result)] = image
+        }
         return result
     }
 
@@ -428,6 +500,7 @@ private func ilvEmitterCells(_ effect: IlvChatEffect, width: CGFloat, speed: CGF
             for image in [IlvEffectImages.confettiStrip, IlvEffectImages.confettiDot] {
                 let piece = cell(image)
                 piece.color = UIColor(rgb: rgb).cgColor
+                tints[ObjectIdentifier(piece)] = UIColor(rgb: rgb)
                 piece.birthRate = 0.55 * density
                 piece.lifetime = 16.0
                 piece.velocity = 70.0
@@ -461,7 +534,9 @@ private func ilvEmitterCells(_ effect: IlvChatEffect, width: CGFloat, speed: CGF
     for item in cells {
         ilvApplySpeed(item, factor: speed)
     }
-    return cells
+    return cells.map { item in
+        return IlvParticle(cell: item, image: images[ObjectIdentifier(item)], tint: tints[ObjectIdentifier(item)])
+    }
 }
 
 /// Particle images, drawn once.
