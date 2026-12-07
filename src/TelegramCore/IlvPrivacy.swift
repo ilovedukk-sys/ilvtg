@@ -761,6 +761,142 @@ func ilvKeepDeletedMessages(transaction: Transaction, globalIds: [Int32]) {
     ilvKeepDeletedMessages(transaction: transaction, ids: transaction.messageIdsForGlobalIds(globalIds))
 }
 
+// MARK: - Replies to deleted messages
+
+/// Telegram no longer knows a message it deleted, so a reply to a kept deleted message cannot be
+/// sent as a reply. It goes out as a quote instead: the author and the text (or what the message
+/// was), in a blockquote above your text. Media that cannot carry text (stickers, round videos,
+/// dice, polls...) and texts with no room left are sent without the reply. In an album, only the
+/// first item gets the quote. Called by EnqueueMessage.swift (edit "deleted-reply-quote").
+func ilvQuoteDeletedReplies(transaction: Transaction, messages: [(Bool, EnqueueMessage)]) -> [(Bool, EnqueueMessage)] {
+    var quotedGroups = Set<Int64>()
+    return messages.map { item -> (Bool, EnqueueMessage) in
+        let (transformedMedia, message) = item
+        guard case let .message(text, attributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, correlationId, bubbleUpEmojiOrStickersets) = message, let reply = replyToMessageId else {
+            return item
+        }
+        if reply.messageId.namespace != Namespaces.Message.Cloud || reply.messageId.peerId == IlvDeletedMessages.previewPeerId || !IlvDeletedMessages.contains(reply.messageId) {
+            return item
+        }
+
+        var newText = text
+        var newAttributes = attributes
+        var addsQuote = ilvCanCarryText(mediaReference?.media)
+        if let localGroupingKey = localGroupingKey {
+            if quotedGroups.contains(localGroupingKey) {
+                addsQuote = false
+            } else {
+                quotedGroups.insert(localGroupingKey)
+            }
+        }
+        if addsQuote {
+            let limit = mediaReference == nil ? 4096 : 1024
+            let header = ilvQuoteAuthorName(transaction.getMessage(reply.messageId)?.author) ?? ""
+            let room = limit - text.utf16.count - header.utf16.count - 4
+            if var body = ilvQuotedText(transaction: transaction, reply: reply), room >= 24 {
+                let maxBody = min(room, 400)
+                if body.utf16.count > maxBody {
+                    var truncated = ""
+                    var used = 0
+                    for character in body {
+                        let length = String(character).utf16.count
+                        if used + length > maxBody - 1 {
+                            break
+                        }
+                        truncated.append(character)
+                        used += length
+                    }
+                    body = truncated + "…"
+                }
+                let quote = header.isEmpty ? body : header + "\n" + body
+                let quoteLength = quote.utf16.count
+                newText = text.isEmpty ? quote : quote + "\n" + text
+                let shift = newText.utf16.count - text.utf16.count
+
+                var entities: [MessageTextEntity] = [MessageTextEntity(range: 0 ..< quoteLength, type: .BlockQuote(isCollapsed: false))]
+                if !header.isEmpty {
+                    entities.append(MessageTextEntity(range: 0 ..< header.utf16.count, type: .Bold))
+                }
+                newAttributes = []
+                for attribute in attributes {
+                    if let textEntities = attribute as? TextEntitiesMessageAttribute {
+                        for entity in textEntities.entities {
+                            entities.append(MessageTextEntity(range: (entity.range.lowerBound + shift) ..< (entity.range.upperBound + shift), type: entity.type))
+                        }
+                    } else {
+                        newAttributes.append(attribute)
+                    }
+                }
+                newAttributes.append(TextEntitiesMessageAttribute(entities: entities))
+            }
+        }
+        return (transformedMedia, .message(text: newText, attributes: newAttributes, inlineStickers: inlineStickers, mediaReference: mediaReference, threadId: threadId, replyToMessageId: nil, replyToStoryId: replyToStoryId, localGroupingKey: localGroupingKey, correlationId: correlationId, bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets))
+    }
+}
+
+/// Whether a message with this media may also have text (a caption).
+private func ilvCanCarryText(_ media: Media?) -> Bool {
+    guard let media = media else {
+        return true
+    }
+    if media is TelegramMediaImage {
+        return true
+    }
+    if let file = media as? TelegramMediaFile {
+        return !file.isSticker && !file.isAnimatedSticker && !file.isInstantVideo
+    }
+    return false
+}
+
+/// What to quote: the part you selected, the message's text or what kind of message it was.
+private func ilvQuotedText(transaction: Transaction, reply: EngineMessageReplySubject) -> String? {
+    if let quote = reply.quote, !quote.text.isEmpty {
+        return quote.text
+    }
+    guard let message = transaction.getMessage(reply.messageId) else {
+        return nil
+    }
+    if !message.text.isEmpty {
+        return message.text
+    }
+    let ru = (Locale.preferredLanguages.first ?? "").hasPrefix("ru")
+    for media in message.media {
+        if media is TelegramMediaImage {
+            return ru ? "Фото" : "Photo"
+        }
+        if let file = media as? TelegramMediaFile {
+            if file.isVoice {
+                return ru ? "Голосовое сообщение" : "Voice message"
+            } else if file.isInstantVideo {
+                return ru ? "Видеосообщение" : "Video message"
+            } else if file.isSticker || file.isAnimatedSticker {
+                return ru ? "Стикер" : "Sticker"
+            } else if file.isAnimated {
+                return "GIF"
+            } else if file.isVideo {
+                return ru ? "Видео" : "Video"
+            } else if file.isMusic {
+                return ru ? "Музыка" : "Music"
+            } else {
+                return ru ? "Файл" : "File"
+            }
+        }
+    }
+    return ru ? "Удалённое сообщение" : "Deleted message"
+}
+
+private func ilvQuoteAuthorName(_ peer: Peer?) -> String? {
+    if let user = peer as? TelegramUser {
+        let name = [user.firstName, user.lastName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+        return name.isEmpty ? nil : name
+    } else if let group = peer as? TelegramGroup {
+        return group.title
+    } else if let channel = peer as? TelegramChannel {
+        return channel.title
+    }
+    return nil
+}
+
 // MARK: - Self-destructing and view-once messages
 
 /// Whether opening this message must not mark it as viewed (view-once replay).

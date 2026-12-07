@@ -544,6 +544,12 @@ def message_keeping(t: Tree):
            "        self.item = item\n"
            "        self.alpha = IlvDeletedMessages.contains(item.message.id) ? CGFloat(IlvAppearance.deletedMessageAlpha) : 1.0\n")
 
+    # A reply to a kept deleted message goes out as a quote of it: the server no longer knows it.
+    t.edit("deleted-reply-quote", CORE + "PendingMessages/EnqueueMessage.swift",
+           "func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {\n",
+           "func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {\n"
+           "    let messages = ilvQuoteDeletedReplies(transaction: transaction, messages: messages)\n")
+
     t.edit("deleted-label", "submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift",
            "public func stringForMessageTimestampStatus(\n",
            "public func stringForMessageTimestampStatus(\n"
