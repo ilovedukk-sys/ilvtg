@@ -1,6 +1,6 @@
 {
   "display_name": "ilvtg",
-  "version": "1.0",
+  "version": "1.1",
   "bundle_id": "org.ilvtg.client",
   "url_scheme": "ilvtg",
   "app_extensions": false,

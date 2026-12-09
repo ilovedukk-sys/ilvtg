@@ -119,14 +119,23 @@ public enum IlvPrivacyOption: String, CaseIterable {
     /// Links you type are not sent to Telegram for a preview, and text messages go out with
     /// no_webpage, so Telegram does not build a preview for them either.
     case noLinkPreviews
+    /// New messages that arrive while the app is closed are shown as notifications by the app
+    /// itself: a sideloaded build gets no push.
+    case localNotifications
+    /// Those notifications show the sender and the text, not only "New message".
+    case localNotificationPreviews
+    /// Photos go out in HD (2560 px) and videos in the best quality by default.
+    case highQualityMedia
+    /// Once a day the app asks GitHub whether a newer ilvtg is out.
+    case checkUpdates
 
     public var defaultValue: Bool {
         switch self {
-        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline, .streamerWhileRecording, .callsViaServer:
+        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline, .streamerWhileRecording, .callsViaServer, .localNotifications, .localNotificationPreviews, .highQualityMedia:
             return true
         case .ghostInPrivateChats, .ghostInGroups:
             return true
-        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .ghostReadAfterSend, .ghostReadAfterReaction, .ghostSilentSend, .ghostStoryWarning, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .developerStats, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers, .localDrafts, .hideReactions, .rearCameraVideoMessages, .attachCameraOnTap, .noLinkPreviews:
+        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .ghostReadAfterSend, .ghostReadAfterReaction, .ghostSilentSend, .ghostStoryWarning, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .developerStats, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers, .localDrafts, .hideReactions, .rearCameraVideoMessages, .attachCameraOnTap, .noLinkPreviews, .checkUpdates:
             return false
         }
     }

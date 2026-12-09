@@ -357,6 +357,14 @@ public struct IlvStrings {
             return t("Камера в «скрепке» по нажатию", "Attach-menu camera on tap only")
         case .noLinkPreviews:
             return t("Без превью ссылок", "No link previews")
+        case .localNotifications:
+            return t("Уведомления о сообщениях", "Message notifications")
+        case .localNotificationPreviews:
+            return t("Показывать текст", "Show text")
+        case .highQualityMedia:
+            return t("Фото и видео в лучшем качестве", "Photos and videos in best quality")
+        case .checkUpdates:
+            return t("Проверять обновления", "Check for updates")
         }
     }
 
@@ -466,8 +474,8 @@ public struct IlvStrings {
     var chatToolsHeader: String { return t("ЧАТЫ", "CHATS") }
     var chatToolsFooter: String {
         return t(
-            "Подтверждение спрашивает перед отправкой голосового (если отпустить кнопку записи), стикера или GIF. Архивирование отправляет в архив без звука новые личные чаты от тех, кого нет в контактах, — кроме ботов и служебных уведомлений Telegram; чаты, появившиеся до включения, не трогаются. «Перевести на устройстве» в меню сообщения использует переводчик iOS (iOS 17.4+): текст не уходит на серверы Telegram, языки один раз скачиваются в настройках iOS. Шаблоны: напишите /имя и отправьте — уйдёт сохранённый текст. Свой текст перед отправкой можно перевести системным меню: выделите текст → «Перевести» → «Заменить переводом». «Скрыть реакции» убирает реакции под сообщениями только с экрана (после повторного открытия чата); ставить реакции можно как обычно.",
-            "The confirmation asks before a voice message (when you release the record button), a sticker or a GIF is sent. Archiving moves new private chats from people not in your contacts to the archive, muted — except bots and Telegram's service notifications; chats from before you turned it on stay. \"Translate on device\" in the message menu uses the iOS translator (iOS 17.4+): the text does not go to Telegram's servers; languages are downloaded once in the iOS settings. Templates: type /name and send it — the saved text goes instead. To translate your own text before sending, select it → Translate → Replace with Translation. \"Hide reactions\" removes reactions under messages from the screen only (after reopening the chat); you can still react as usual."
+            "Подтверждение спрашивает перед отправкой голосового (если отпустить кнопку записи), стикера или GIF. Архивирование отправляет в архив без звука новые личные чаты от тех, кого нет в контактах, — кроме ботов и служебных уведомлений Telegram; чаты, появившиеся до включения, не трогаются. «Перевести на устройстве» в меню сообщения использует переводчик iOS (iOS 17.4+): текст не уходит на серверы Telegram, языки один раз скачиваются в настройках iOS. Шаблоны: напишите /имя и отправьте — уйдёт сохранённый текст. Свой текст перед отправкой можно перевести системным меню: выделите текст → «Перевести» → «Заменить переводом». «Скрыть реакции» убирает реакции под сообщениями только с экрана (после повторного открытия чата); ставить реакции можно как обычно. «Лучшее качество»: фото в галерее сразу отмечены HD (2560 пикселей вместо 1280), видео сжимается в максимальном качестве (1080p); для отдельной отправки можно переключить вручную. Без сжатия совсем — «Отправить как файл».",
+            "The confirmation asks before a voice message (when you release the record button), a sticker or a GIF is sent. Archiving moves new private chats from people not in your contacts to the archive, muted — except bots and Telegram's service notifications; chats from before you turned it on stay. \"Translate on device\" in the message menu uses the iOS translator (iOS 17.4+): the text does not go to Telegram's servers; languages are downloaded once in the iOS settings. Templates: type /name and send it — the saved text goes instead. To translate your own text before sending, select it → Translate → Replace with Translation. \"Hide reactions\" removes reactions under messages from the screen only (after reopening the chat); you can still react as usual. \"Best quality\": photos in the gallery start as HD (2560 pixels instead of 1280) and videos are compressed in the best quality (1080p); you can switch it for a single send. For no compression at all, use \"Send as File\"."
         )
     }
     var privacyToolsHeader: String { return t("ПРИВАТНОСТЬ", "PRIVACY") }
@@ -634,6 +642,10 @@ private extension IlvStrings {
             return t("Экспорт чата", "Chat Export")
         case .developer:
             return t("Для разработчиков", "For Developers")
+        case .notifications:
+            return t("Уведомления", "Notifications")
+        case .updates:
+            return t("Обновления ilvtg", "ilvtg Updates")
         }
     }
 
@@ -684,6 +696,10 @@ private extension IlvStrings {
             return t("В текстовый файл", "To a text file")
         case .developer:
             return t("ОЗУ, ЦП, FPS", "RAM, CPU, FPS")
+        case .notifications:
+            return t("Без push, от самого приложения", "Without push, from the app itself")
+        case .updates:
+            return t("Проверка новой версии", "Check for a new version")
         }
     }
 
@@ -764,18 +780,20 @@ private enum IlvSubpage: Int, CaseIterable {
     case battery
     case export
     case developer
+    case notifications
+    case updates
 
     var category: IlvCategory {
         switch self {
         case .ghost, .activity, .privacyTools, .network:
             return .privacy
-        case .deleted, .bypass, .sending, .filters, .stories, .voice:
+        case .deleted, .bypass, .sending, .filters, .stories, .voice, .notifications:
             return .messages
         case .passcode, .lockedChats, .calls:
             return .security
         case .colors, .interface, .bubbles, .effects, .tabs:
             return .appearance
-        case .location, .battery, .export, .developer:
+        case .location, .battery, .export, .developer, .updates:
             return .other
         }
     }
@@ -826,6 +844,10 @@ private enum IlvSubpage: Int, CaseIterable {
             return [.tools]
         case .developer:
             return [.developer]
+        case .notifications:
+            return [.notifications]
+        case .updates:
+            return [.updates]
         }
     }
 
@@ -875,6 +897,10 @@ private enum IlvSubpage: Int, CaseIterable {
             return IlvIcon(symbol: "square.and.arrow.up.fill", color: 0x5856D6)
         case .developer:
             return IlvIcon(symbol: "hammer.fill", color: 0x8E8E93)
+        case .notifications:
+            return IlvIcon(symbol: "bell.badge.fill", color: 0xFF3B30)
+        case .updates:
+            return IlvIcon(symbol: "arrow.down.circle.fill", color: 0x007AFF)
         }
     }
 }
@@ -1006,6 +1032,8 @@ private enum IlvPrivacySection: Int32 {
     case effectAmount
     case effectSpeed
     case effectPlace
+    case notifications
+    case updates
 }
 
 /// A row of the "Own colors" page: a ready-made palette or one color.
@@ -1036,12 +1064,13 @@ private enum IlvPrivacyAction: Equatable {
     case addGhostFolder
     case readAllLocally
     case resetPalette
+    case checkUpdatesNow
 
     var isDestructive: Bool {
         switch self {
         case .resetChats, .clearDeletedMarks, .clearDuress, .clearEditHistory, .resetPalette:
             return true
-        case .exportChat, .disableLocation, .setDuress, .applyBatterySaving, .openEnergySettings, .lockChat, .openJournal, .addFilterWord, .openAppIcons, .openHiddenChats, .openTracking, .openTemplates, .openTextSize, .renameTabs, .addGhostFolder, .readAllLocally:
+        case .exportChat, .disableLocation, .setDuress, .applyBatterySaving, .openEnergySettings, .lockChat, .openJournal, .addFilterWord, .openAppIcons, .openHiddenChats, .openTracking, .openTemplates, .openTextSize, .renameTabs, .addGhostFolder, .readAllLocally, .checkUpdatesNow:
             return false
         }
     }
@@ -1698,6 +1727,24 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.header(290, .developer, strings.t("ДЛЯ РАЗРАБОТЧИКОВ", "FOR DEVELOPERS")))
     entries.append(.toggle(291, .developer, .developerStats, strings.label(.developerStats), state.value(.developerStats)))
     entries.append(.footer(292, .developer, strings.t("Плавающая панель поверх приложения: сколько памяти занимает ilvtg и сколько ещё доступно, загрузка процессора (100% — одно ядро полностью), число потоков, кадров в секунду, нагрев телефона, заряд и время работы. Перетаскивайте панель пальцем, нажатие сворачивает и разворачивает её. Обновляется раз в секунду, пока включена.", "A floating panel over the app: how much memory ilvtg uses and how much is still available, CPU load (100% = one core fully busy), threads, frames per second, thermal state, battery and uptime. Drag it to move it, tap to collapse or expand. Updates every second while on.")))
+    entries.append(.header(3000, .notifications, strings.t("УВЕДОМЛЕНИЯ БЕЗ PUSH", "NOTIFICATIONS WITHOUT PUSH")))
+    entries.append(.toggle(3001, .notifications, .localNotifications, strings.label(.localNotifications), state.value(.localNotifications)))
+    if state.value(.localNotifications) {
+        entries.append(.toggle(3002, .notifications, .localNotificationPreviews, strings.label(.localNotificationPreviews), state.value(.localNotificationPreviews)))
+    }
+    entries.append(.footer(3019, .notifications, strings.t(
+        "Push-уведомления от Telegram не приходят в приложение без подписи Apple, поэтому ilvtg показывает уведомления сам: сразу после того, как вы вышли из приложения, и каждый раз, когда iOS даёт ему обновиться в фоне. Это не мгновенно: iOS сама решает, как часто будить приложение (обычно раз в 15 минут — несколько часов, чаще, если вы часто открываете ilvtg). Нужно включить «Обновление контента» для ilvtg в настройках iOS и не смахивать приложение из переключателя. Отключённые в Telegram чаты не уведомляют, скрытые чаты не показываются, а при код-пароле, в заблокированных и секретных чатах видно только «Новое сообщение».",
+        "Telegram's push notifications don't reach an app without Apple's signature, so ilvtg shows notifications itself: right after you leave the app, and every time iOS lets it refresh in the background. It isn't instant: iOS decides how often to wake the app (usually every 15 minutes to a few hours, more often if you open ilvtg a lot). Turn on Background App Refresh for ilvtg in the iOS settings and don't swipe the app away in the app switcher. Muted chats don't notify, hidden chats are never shown, and with a passcode, in locked and secret chats only \"New message\" is shown."
+    )))
+
+    entries.append(.header(3100, .updates, strings.t("ОБНОВЛЕНИЯ", "UPDATES")))
+    entries.append(.toggle(3101, .updates, .checkUpdates, strings.label(.checkUpdates), state.value(.checkUpdates)))
+    entries.append(.action(3102, .updates, .checkUpdatesNow, strings.t("Проверить сейчас", "Check now")))
+    entries.append(.footer(3119, .updates, strings.t(
+        "Раз в день ilvtg спрашивает у GitHub номер последней версии и, если вышла новая, предлагает открыть страницу релиза. Запрос уходит только на api.github.com и не содержит ничего о вас, но GitHub видит ваш IP-адрес. Поэтому по умолчанию выключено. Сейчас установлена версия \(ilvVersion).",
+        "Once a day ilvtg asks GitHub for the latest version number and, if a new one is out, offers to open the release page. The request goes only to api.github.com and carries nothing about you, but GitHub sees your IP address, so this is off by default. Installed version: \(ilvVersion)."
+    )))
+
     entries.append(.header(300, .tools, strings.toolsHeader))
     entries.append(.action(301, .tools, .exportChat, strings.exportChat))
     entries.append(.footer(319, .tools, strings.exportFooter))
@@ -1719,6 +1766,7 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.toggle(602, .chatTools, .autoArchiveStrangers, strings.label(.autoArchiveStrangers), state.value(.autoArchiveStrangers)))
     entries.append(.toggle(603, .chatTools, .translateOnDevice, strings.label(.translateOnDevice), state.value(.translateOnDevice)))
     entries.append(.toggle(604, .chatTools, .hideReactions, strings.label(.hideReactions), state.value(.hideReactions)))
+    entries.append(.toggle(606, .chatTools, .highQualityMedia, strings.label(.highQualityMedia), state.value(.highQualityMedia)))
     entries.append(.action(605, .chatTools, .openTemplates, strings.t("Шаблоны сообщений…", "Message templates…")))
     entries.append(.footer(619, .chatTools, strings.chatToolsFooter))
 
@@ -2003,6 +2051,12 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
 
     let arguments = IlvPrivacyControllerArguments(toggle: { option, value in
         IlvPrivacy.setEnabled(option, value)
+        if value && option == .localNotifications {
+            ilvRequestNotificationPermission()
+        }
+        if option == .highQualityMedia {
+            ilvApplyMediaQuality()
+        }
         NotificationCenter.default.post(name: Notification.Name("ilvtg.settingsChanged"), object: nil)
         refresh()
     }, setGhostMode: { value in
@@ -2127,6 +2181,8 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
         case .resetPalette:
             IlvPalette.reset()
             refresh()
+        case .checkUpdatesNow:
+            ilvCheckForUpdates(context: context, manual: true)
         case .readAllLocally:
             let _ = (ilvReadAllLocally(account: context.account)
             |> deliverOnMainQueue).start(next: { count in

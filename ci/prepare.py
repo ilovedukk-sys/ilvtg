@@ -2087,6 +2087,54 @@ def build_tweaks(t: Tree, app: dict):
     t.append("bazelrc", ".bazelrc", "\n# ilvtg\n" + "\n".join(flags) + "\n")
 
 
+def release_1_1(t: Tree):
+    # Notifications without push: new messages that arrive while the app is in the background are
+    # shown by the app itself, and Background App Refresh wakes it now and then to fetch them.
+    t.copy("local-notifications-source", ROOT / "src/TelegramUI/IlvLocalNotifications.swift",
+           "submodules/TelegramUI/Sources/Ilv/IlvLocalNotifications.swift")
+    t.edit("local-notifications-post", "submodules/TelegramUI/Sources/ApplicationContext.swift",
+           "            if let strongSelf = self, let (messages, _, notify, threadData) = messageList.last, let firstMessage = messages.first {\n"
+           "                if UIApplication.shared.applicationState == .active {\n",
+           "            if let strongSelf = self, UIApplication.shared.applicationState == .background {\n"
+           "                IlvLocalNotifications.post(context: strongSelf.context, messageList: messageList)\n"
+           "            }\n"
+           "            if let strongSelf = self, let (messages, _, notify, threadData) = messageList.last, let firstMessage = messages.first {\n"
+           "                if UIApplication.shared.applicationState == .active {\n")
+    t.edit("local-notifications-refresh", "submodules/TelegramUI/Sources/AppDelegate.swift",
+           "            let cleanupTaskId = \"\\(baseAppBundleId).cleanup\"\n",
+           "            IlvLocalNotifications.install(baseAppBundleId: baseAppBundleId, wakeup: { [weak self] in\n"
+           "                guard let self else {\n"
+           "                    return\n"
+           "                }\n"
+           "                let _ = (self.sharedContextPromise.get()\n"
+           "                |> take(1)\n"
+           "                |> deliverOnMainQueue).start(next: { sharedApplicationContext in\n"
+           "                    sharedApplicationContext.wakeupManager.allowBackgroundTimeExtension(timeout: 25.0, extendNow: true)\n"
+           "                })\n"
+           "            })\n"
+           "            let cleanupTaskId = \"\\(baseAppBundleId).cleanup\"\n")
+
+    # Update check (opt-in) and the media quality defaults, once the main screen is up.
+    t.copy("updates-source", ROOT / "src/SettingsUI/IlvUpdates.swift",
+           "submodules/SettingsUI/Sources/Ilv/IlvUpdates.swift")
+    t.edit("update-check-launch", "submodules/TelegramUI/Sources/AppDelegate.swift",
+           "                    ilvAttachAppEffects(to: self.mainWindow.hostView.containerView)\n",
+           "                    ilvAttachAppEffects(to: self.mainWindow.hostView.containerView)\n"
+           "                    ilvApplyMediaQuality()\n"
+           "                    ilvCheckForUpdates(context: context.context, manual: false)\n")
+
+    # Best quality: the gallery starts with HD photos, and videos use the best preset.
+    t.edit("hd-photo-default", "submodules/MediaPickerUI/Sources/MediaPickerScreen.swift",
+           "        let highQualityPhoto = UserDefaults.standard.bool(forKey: \"TG_photoHighQuality_v0\")\n",
+           "        let highQualityPhoto = UserDefaults.standard.bool(forKey: \"TG_photoHighQuality_v0\") || IlvPrivacy.isEnabled(.highQualityMedia)\n")
+    t.edit("best-video-default", "submodules/LegacyMediaPickerUI/Sources/LegacyAttachmentMenu.swift",
+           "public func defaultVideoPresetForContext(_ context: AccountContext) -> TGMediaVideoConversionPreset {\n",
+           "public func defaultVideoPresetForContext(_ context: AccountContext) -> TGMediaVideoConversionPreset {\n"
+           "    if IlvPrivacy.isEnabled(.highQualityMedia) {\n"
+           "        return TGMediaVideoConversionPresetCompressedVeryHigh\n"
+           "    }\n")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
@@ -2128,6 +2176,7 @@ def main():
     chat_ui(t)
     more_features(t)
     spy_features(t)
+    release_1_1(t)
     custom_icon(t)
     sideload_compat(t)
     branding(t, app)
