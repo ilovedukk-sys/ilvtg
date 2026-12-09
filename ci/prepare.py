@@ -2096,7 +2096,7 @@ def release_1_1(t: Tree):
            "            if let strongSelf = self, let (messages, _, notify, threadData) = messageList.last, let firstMessage = messages.first {\n"
            "                if UIApplication.shared.applicationState == .active {\n",
            "            if let strongSelf = self, UIApplication.shared.applicationState == .background {\n"
-           "                IlvLocalNotifications.post(context: strongSelf.context, messageList: messageList)\n"
+           "                IlvLocalNotifications.post(context: strongSelf.context, messageList: messageList.map { item in (item.0.map { EngineMessage($0) }, item.2, item.3) })\n"
            "            }\n"
            "            if let strongSelf = self, let (messages, _, notify, threadData) = messageList.last, let firstMessage = messages.first {\n"
            "                if UIApplication.shared.applicationState == .active {\n")

@@ -42,8 +42,9 @@ enum IlvLocalNotifications {
 
     // MARK: - Posting
 
-    /// New messages from ApplicationContext while the app is not active.
-    static func post(context: AccountContext, messageList: [([Message], PeerGroupId, Bool, MessageHistoryThreadData?)]) {
+    /// New messages from ApplicationContext while the app is not active. Engine types only: TelegramUI
+    /// code here must not import Postbox, so the caller wraps each message in EngineMessage.
+    static func post(context: AccountContext, messageList: [([EngineMessage], Bool, MessageHistoryThreadData?)]) {
         guard IlvPrivacy.isEnabled(.localNotifications) else {
             return
         }
@@ -54,7 +55,7 @@ enum IlvLocalNotifications {
             // screen of the app itself.
             let hideContent = isLocked || autolockDeadline != nil || !IlvPrivacy.isEnabled(.localNotificationPreviews)
             let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-            for (messages, _, notify, threadData) in messageList {
+            for (messages, notify, threadData) in messageList {
                 guard notify, let message = messages.first else {
                     continue
                 }
@@ -67,12 +68,12 @@ enum IlvLocalNotifications {
         })
     }
 
-    private static func content(context: AccountContext, message: Message, count: Int, threadData: MessageHistoryThreadData?, hideContent: Bool, presentationData: PresentationData) -> UNMutableNotificationContent? {
+    private static func content(context: AccountContext, message: EngineMessage, count: Int, threadData: MessageHistoryThreadData?, hideContent: Bool, presentationData: PresentationData) -> UNMutableNotificationContent? {
         let peerId = message.id.peerId
         if !message.flags.contains(.Incoming) || peerId == context.account.peerId {
             return nil
         }
-        if IlvHiddenChats.isHidden(peerId) || IlvFilter.hides(message) {
+        if IlvHiddenChats.isHidden(peerId) || IlvFilter.hides(message._asMessage()) {
             return nil
         }
         if message.media.contains(where: { $0 is TelegramMediaAction }) {
@@ -108,7 +109,7 @@ enum IlvLocalNotifications {
             return content
         }
 
-        let chatPeer = message.peers[peerId].flatMap { EnginePeer($0) }
+        let chatPeer = message.enginePeers[peerId]
         let chatTitle = chatPeer?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) ?? "ilvtg"
         var body = self.text(message: message, count: count)
         content.title = chatTitle
@@ -117,7 +118,7 @@ enum IlvLocalNotifications {
                 content.subtitle = threadData.info.title
             }
             if let author = message.author, author.id != peerId {
-                let authorName = EnginePeer(author).displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+                let authorName = author.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
                 if !authorName.isEmpty {
                     body = "\(authorName): \(body)"
                 }
@@ -130,7 +131,7 @@ enum IlvLocalNotifications {
         return content
     }
 
-    private static func text(message: Message, count: Int) -> String {
+    private static func text(message: EngineMessage, count: Int) -> String {
         if !message.text.isEmpty {
             return message.text
         }
