@@ -324,6 +324,19 @@ PBKDF2-хэш с солью. Экспорт чата и голосовые в M4
    на раннере `xcode-27` (macOS 27, Xcode 27.1), она занимает 1,5–3 часа.
 4. Готовый `ilvtg.ipa` появится в артефактах запуска (хранится 7 дней).
 
+## Сборка в Codemagic (если GitHub не даёт машину)
+
+Бесплатно 500 минут на Mac M2 в месяц, одна сборка занимает около часа.
+
+1. Войдите на <https://codemagic.io> через GitHub и добавьте этот репозиторий (Add application →
+   GitHub → `ilvtg`, тип проекта — «Other»).
+2. Настройки приложения → Environment variables: группа `telegram`, переменные
+   `TELEGRAM_API_ID` и `TELEGRAM_API_HASH`, обе с галочкой Secure.
+3. Start new build → ветка `main` → workflow «ilvtg iOS». Настройки берутся из
+   [`codemagic.yaml`](codemagic.yaml); сами по себе сборки не запускаются.
+4. `ilvtg.ipa` будет в артефактах сборки. Кнопка Release на GitHub такой IPA не выпустит:
+   она берёт сборки только из GitHub Actions.
+
 ## Релизы
 
 1. Поднимите `version` в `app.json` (её видно в Настройки → ilvtg) и опишите изменения в разделе

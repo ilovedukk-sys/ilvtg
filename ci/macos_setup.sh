@@ -1,10 +1,17 @@
 #!/bin/bash
-# Prepare a GitHub-hosted macOS runner for the Telegram-iOS Bazel build.
+# Prepare a hosted macOS machine (GitHub Actions or Codemagic) for the Telegram-iOS Bazel build.
 set -euo pipefail
 
 required_xcode="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["xcode"])' "$1/versions.json")"
-xcode_app="/Applications/Xcode_${required_xcode}.app"
-if [ -d "$xcode_app" ]; then
+# GitHub names it Xcode_27.1.app, Codemagic Xcode-27.1.app.
+xcode_app=""
+for candidate in "/Applications/Xcode_${required_xcode}.app" "/Applications/Xcode-${required_xcode}.app"; do
+    if [ -d "$candidate" ]; then
+        xcode_app="$candidate"
+        break
+    fi
+done
+if [ -n "$xcode_app" ]; then
     sudo xcode-select --switch "$xcode_app/Contents/Developer"
 else
     echo "::error::Xcode ${required_xcode} is not installed on this runner. Installed:"

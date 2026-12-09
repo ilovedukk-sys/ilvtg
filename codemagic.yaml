@@ -1,0 +1,57 @@
+# Build on Codemagic (codemagic.io) instead of GitHub Actions: the same steps as the "build" job in
+# .github/workflows/ios.yml. Started by hand from the Codemagic UI only, so the free 500 macOS
+# minutes a month are not spent on every push.
+#
+# One-time setup in Codemagic: Team/App settings -> Environment variables, group "telegram",
+# variables TELEGRAM_API_ID and TELEGRAM_API_HASH (mark both Secure). Without them the IPA builds
+# but cannot log in.
+#
+# No cache: Codemagic keeps at most 3 GB per workflow on a personal account, the Bazel cache is
+# larger. A full build on the M2 takes roughly an hour.
+
+workflows:
+  ilvtg-ios:
+    name: ilvtg iOS
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: 27.1
+      groups:
+        - telegram
+      vars:
+        CONFIGURATION: release_arm64
+        ILVTG_REFRESH_RATE: "120"
+        PYTHONUNBUFFERED: "1"
+    scripts:
+      - name: Fetch pinned Telegram-iOS
+        script: |
+          set -euo pipefail
+          repo=$(python3 -c 'import json; print(json.load(open("upstream.json"))["repository"])')
+          commit=$(python3 -c 'import json; print(json.load(open("upstream.json"))["commit"])')
+          git init -q telegram
+          git -C telegram remote add origin "$repo"
+          git -C telegram fetch -q --depth=1 origin "$commit"
+          git -C telegram checkout -q --detach FETCH_HEAD
+      - name: Toolchain
+        script: bash ci/macos_setup.sh telegram
+      - name: Apply ilvtg changes
+        script: |
+          set -euo pipefail
+          python3 ci/prepare.py telegram
+          python3 telegram/build-system/Make/PostboxImportCheck.py telegram
+      - name: Fetch native dependencies
+        script: |
+          set -euo pipefail
+          git -C telegram submodule update --init --recursive --jobs=8 --depth=1 \
+            || git -C telegram submodule update --init --recursive --jobs=8
+          df -h /
+      - name: Build
+        script: |
+          set -euo pipefail
+          export RUNNER_TEMP="$CM_BUILD_DIR/tmp"
+          mkdir -p "$RUNNER_TEMP"
+          python3 -u ci/build.py telegram --configuration "$CONFIGURATION" \
+            --cache-dir "$RUNNER_TEMP/bazel-cache" --out "$CM_BUILD_DIR/out"
+    artifacts:
+      - out/*.ipa
+      - out/manifest.json

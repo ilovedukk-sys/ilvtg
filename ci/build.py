@@ -102,7 +102,7 @@ def main():
         "build",
         "--configurationPath=" + str(config_path),
         "--xcodeManagedCodesigning",
-        "--buildNumber=" + os.environ.get("GITHUB_RUN_NUMBER", "1"),
+        "--buildNumber=" + (os.environ.get("GITHUB_RUN_NUMBER") or os.environ.get("BUILD_NUMBER") or "1"),
         "--configuration=" + args.configuration,
         "--outputBuildArtifactsPath=" + str(out),
     ]
