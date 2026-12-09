@@ -464,6 +464,14 @@ public func ilvAccountStarted(account: Account) {
     }
     IlvGhostRead.install()
     ilvRemoveChatExports()
+    // Call logs are no longer written (edits "logs-no-call-log", "logs-no-group-call-log"); the ones
+    // earlier versions left are removed.
+    let basePath = account.basePath
+    Queue.concurrentBackgroundQueue().async {
+        for folder in ["calls", "group-calls"] {
+            let _ = try? FileManager.default.removeItem(atPath: basePath + "/" + folder)
+        }
+    }
     if IlvPrivacy.isEnabled(.clearCacheOnLaunch) {
         // A few seconds after launch, so the first screens load first.
         let _ = (Signal<Void, NoError>.single(Void())
@@ -496,6 +504,41 @@ private func ilvClearCache(account: Account) -> Signal<Float, NoError> {
 
 // MARK: - Chats from strangers
 
+/// Emits once IlvStore can be read (at once, except before the first unlock after a restart,
+/// when it checks again every few seconds).
+func ilvWhenStoreReady() -> Signal<Void, NoError> {
+    return Signal { subscriber in
+        let disposable = MetaDisposable()
+        func check(after seconds: Double) {
+            disposable.set((Signal<Void, NoError>.single(Void())
+            |> delay(seconds, queue: Queue.concurrentDefaultQueue())).start(next: { _ in
+                if IlvStore.shared.isReady {
+                    subscriber.putNext(Void())
+                    subscriber.putCompletion()
+                } else {
+                    check(after: 5.0)
+                }
+            }))
+        }
+        check(after: 0.0)
+        return disposable
+    }
+}
+
+/// The value of a global option, again whenever the ilvtg settings change it.
+func ilvSettingSignal(_ option: IlvPrivacyOption) -> Signal<Bool, NoError> {
+    return Signal<Bool, NoError> { subscriber in
+        subscriber.putNext(IlvPrivacy.isEnabled(option))
+        let observer = NotificationCenter.default.addObserver(forName: Notification.Name("ilvtg.settingsChanged"), object: nil, queue: nil, using: { _ in
+            subscriber.putNext(IlvPrivacy.isEnabled(option))
+        })
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+    |> distinctUntilChanged
+}
+
 private func ilvSeenChatsKey(_ account: Account) -> String {
     return "ilvtg.autoArchive.seen.\(account.peerId.toInt64())"
 }
@@ -515,20 +558,37 @@ private func ilvWatchStrangerChats(account: Account) -> Disposable {
 
     // One serial queue: `seen` is only touched from here.
     let queue = Queue()
-    return (account.postbox.tailChatListView(groupId: .root, count: 50, summaryComponents: ChatListEntrySummaryComponents())
-    |> deliverOn(queue)).start(next: { next in
+    // The chat list is only watched while the option is on: a second view of it costs work on
+    // every new message. Off, the list of seen chats is dropped, so turning the option on starts
+    // from the chats there are then.
+    let chatList = ilvWhenStoreReady()
+    |> mapToSignal { _ -> Signal<Bool, NoError> in
+        return ilvSettingSignal(.autoArchiveStrangers)
+    }
+    |> mapToSignal { enabled -> Signal<ChatListView?, NoError> in
+        if !enabled {
+            return .single(nil)
+        }
+        return account.postbox.tailChatListView(groupId: .root, count: 50, summaryComponents: ChatListEntrySummaryComponents())
+        |> map { next -> ChatListView? in
+            return next.0
+        }
+    }
+    return (chatList
+    |> deliverOn(queue)).start(next: { view in
+        guard let view = view else {
+            loaded = false
+            seen = []
+            seenOrder = []
+            IlvStore.shared.removeObject(forKey: key)
+            return
+        }
         if !loaded {
-            // Before the first unlock after a restart the store cannot be read yet: every chat
-            // would look new.
-            guard IlvStore.shared.isReady else {
-                return
-            }
             loaded = true
             seenOrder = (IlvStore.shared.stringArray(forKey: key) ?? []).compactMap { Int64($0) }
             seen = Set(seenOrder)
             initialized = IlvStore.shared.object(forKey: key) != nil
         }
-        let view = next.0
         var strangers: [PeerId] = []
         var changed = false
         for entry in view.entries {
@@ -560,7 +620,8 @@ private func ilvWatchStrangerChats(account: Account) -> Disposable {
             }
             strangers.append(peerId)
         }
-        if changed {
+        if changed || !initialized {
+            // The first list seen is only remembered (even an empty one): chats that appear after it are new.
             initialized = true
             if seenOrder.count > 3000 {
                 // The oldest go first, but never a chat on screen now: it would come back as new.

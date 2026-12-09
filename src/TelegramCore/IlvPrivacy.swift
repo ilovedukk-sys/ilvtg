@@ -456,6 +456,31 @@ public enum IlvGhostFolders {
     private static let foldersKey = "ilvtg.ghost.exceptFolders"
     private static let peersKey = "ilvtg.ghost.exceptFolderPeers"
 
+    /// The chats of the picked folders per account, as asked for by every ghost check (each
+    /// "typing…" and read receipt).
+    private final class Cache: @unchecked Sendable {
+        let lock = NSLock()
+        var peers: [String: Set<Int64>] = [:]
+    }
+    private static let cache = Cache()
+
+    static func resetCache() {
+        cache.lock.lock()
+        cache.peers = [:]
+        cache.lock.unlock()
+    }
+
+    private static func setPeers(_ peers: [Int64]?, storeKey: String) {
+        if let peers = peers {
+            IlvStore.shared.set(peers.sorted().map { NSNumber(value: $0) }, forKey: storeKey)
+        } else {
+            IlvStore.shared.removeObject(forKey: storeKey)
+        }
+        cache.lock.lock()
+        cache.peers[storeKey] = nil
+        cache.lock.unlock()
+    }
+
     public static func folderIds(scope: String? = IlvGhostScope.current) -> [Int32] {
         return ((IlvStore.shared.array(forKey: IlvGhostScope.key(foldersKey, scope)) as? [NSNumber]) ?? []).map { $0.int32Value }
     }
@@ -471,11 +496,17 @@ public enum IlvGhostFolders {
     }
 
     static func contains(_ peerId: PeerId, scope: String?) -> Bool {
-        guard let peers = IlvStore.shared.array(forKey: IlvGhostScope.key(peersKey, scope)) as? [NSNumber], !peers.isEmpty else {
-            return false
+        let storeKey = IlvGhostScope.key(peersKey, scope)
+        cache.lock.lock()
+        defer { cache.lock.unlock() }
+        if let peers = cache.peers[storeKey] {
+            return peers.contains(peerId.toInt64())
         }
-        let value = peerId.toInt64()
-        return peers.contains(where: { $0.int64Value == value })
+        let peers = Set(((IlvStore.shared.array(forKey: storeKey) as? [NSNumber]) ?? []).map { $0.int64Value })
+        if IlvStore.shared.isReady {
+            cache.peers[storeKey] = peers
+        }
+        return peers.contains(peerId.toInt64())
     }
 
     /// Works out the chats of the picked folders again.
@@ -483,7 +514,9 @@ public enum IlvGhostFolders {
         let scope = account.ilvGhostScope
         let ids = Set(folderIds(scope: scope))
         if ids.isEmpty {
-            IlvStore.shared.removeObject(forKey: IlvGhostScope.key(peersKey, scope))
+            if IlvStore.shared.object(forKey: IlvGhostScope.key(peersKey, scope)) != nil {
+                setPeers(nil, storeKey: IlvGhostScope.key(peersKey, scope))
+            }
             return .single(Void())
         }
         let accountPeerId = account.peerId
@@ -515,7 +548,7 @@ public enum IlvGhostFolders {
             return Array(result)
         }
         |> map { peers -> Void in
-            IlvStore.shared.set(peers.sorted().map { NSNumber(value: $0) }, forKey: IlvGhostScope.key(peersKey, scope))
+            setPeers(peers, storeKey: IlvGhostScope.key(peersKey, scope))
             return Void()
         }
     }
@@ -1103,6 +1136,7 @@ func ilvWipePersonalData() {
     IlvFilter.resetCache()
     IlvHiddenChats.resetCache()
     IlvGhostRead.resetCache()
+    IlvGhostFolders.resetCache()
     IlvTracking.wipe()
     IlvProfileHistory.wipe()
     ilvRemoveChatExports()

@@ -334,6 +334,11 @@ public enum IlvProfileHistory {
         guard let previous = previous as? TelegramUser, let updated = updated as? TelegramUser, updated.botInfo == nil else {
             return
         }
+        // Called for every user Telegram updates (thousands when a big group loads): nothing is
+        // built when the name, username and avatar stay the same.
+        if previous.firstName == updated.firstName && previous.lastName == updated.lastName && previous.addressName == updated.addressName && previous.photo.first?.resource.id == updated.photo.first?.resource.id {
+            return
+        }
         var changes: [String] = []
         let previousName = fullName(previous)
         let updatedName = fullName(updated)

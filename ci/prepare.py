@@ -1235,6 +1235,71 @@ def battery(t: Tree):
            "wifi: MediaAutoDownloadConnection(enabled: true, preset: .medium, custom: nil), downloadInBackground: false,")
 
 
+def quiet_logs(t: Tree):
+    """No logs on disk: they cost battery (every network packet and database event formatted and
+    written) and keep a record of what the app did."""
+    # A sideloaded app has a sandbox receipt, which Telegram takes for a debug build and logs
+    # everything to files. Only real debug builds count as debug now.
+    t.edit("logs-no-sandbox-debug", "submodules/TelegramUI/Sources/AppDelegate.swift",
+           "        if Bundle.main.appStoreReceiptURL?.lastPathComponent == \"sandboxReceipt\" {\n",
+           "        // ilvtg: a sideloaded build has a sandbox receipt too; it is not a debug build. Logs\n"
+           "        // only when launched with ILVTG_DEBUG_LOGS=1 (from Xcode).\n"
+           "        if ProcessInfo.processInfo.environment[\"ILVTG_DEBUG_LOGS\"] == \"1\" {\n")
+    log = CORE + "Utils/Log.swift"
+    # Off from the start (not only once the settings are read), so launch logs nothing either.
+    t.edit("logs-off-at-start", log,
+           "    public var logToFile: Bool = true {\n",
+           "    public var logToFile: Bool = false {\n")
+    t.edit("logs-console-off-at-start", log,
+           "    public var logToConsole: Bool = true {\n",
+           "    public var logToConsole: Bool = false {\n")
+    # The "critical" short log is written whatever the settings say: only with logging on now.
+    t.edit("logs-short-log", log,
+           "    public func shortLog(_ tag: String, _ what: @autoclosure () -> String) {\n"
+           "        let string = what()\n",
+           "    public func shortLog(_ tag: String, _ what: @autoclosure () -> String) {\n"
+           "        if !self.logToFile {\n"
+           "            return\n"
+           "        }\n"
+           "        let string = what()\n")
+    t.edit("logs-remove-old", log,
+           "    public func sync() {\n",
+           "    /// ilvtg: with logging off, the log files left by earlier versions are removed.\n"
+           "    public func ilvRemoveLogFiles() {\n"
+           "        self.queue.async {\n"
+           "            if self.logToFile {\n"
+           "                return\n"
+           "            }\n"
+           "            self.file = nil\n"
+           "            self.shortFile = nil\n"
+           "            if let names = try? FileManager.default.contentsOfDirectory(atPath: self.basePath) {\n"
+           "                for name in names where name.hasPrefix(\"log-\") || name.hasPrefix(\"critlog-\") {\n"
+           "                    let _ = try? FileManager.default.removeItem(atPath: self.basePath + \"/\" + name)\n"
+           "                }\n"
+           "            }\n"
+           "        }\n"
+           "    }\n"
+           "\n"
+           "    public func sync() {\n")
+    t.edit("logs-remove-old-call", "submodules/TelegramUI/Sources/AppDelegate.swift",
+           "            Logger.shared.redactSensitiveData = loggingSettings.redactSensitiveData\n",
+           "            Logger.shared.redactSensitiveData = loggingSettings.redactSensitiveData\n"
+           "            Logger.shared.ilvRemoveLogFiles()\n")
+    # MTProto formats its log lines (every packet) whenever logging is not switched off; it starts
+    # off now, and the logger switches it on if logging is turned on.
+    t.edit("logs-mtproto-off", "submodules/MtProtoKit/Sources/MTLogging.m",
+           "static bool MTLogEnabledValue = true;\n",
+           "static bool MTLogEnabledValue = false;\n")
+    # Calls: no log files of the call (they hold the addresses of the call's servers).
+    t.edit("logs-no-call-log", "submodules/TelegramVoip/Sources/OngoingCallContext.swift",
+           "        self.logPath = logName.isEmpty ? \"\" : callLogsPath(account: self.account) + \"/\" + logName + \".log\"\n",
+           "        // ilvtg: no call log on disk.\n"
+           "        self.logPath = \"\"\n")
+    t.edit("logs-no-group-call-log", "submodules/TelegramCallsUI/Sources/PresentationGroupCall.swift",
+           "logPath: allocateCallLogPath(account: self.account),",
+           "logPath: \"\",")
+
+
 def extras(t: Tree):
     # Confirmation before outgoing calls.
     t.copy("confirm-calls-source", ROOT / "src/TelegramUI/IlvCallConfirm.swift",
@@ -2088,6 +2153,15 @@ def build_tweaks(t: Tree, app: dict):
         # Share/notification/widget/Siri extensions: pushes cannot reach a self-built app anyway,
         # and every extension is one more App ID to sign when sideloading.
         flags.append("build --//Telegram:disableExtensions")
+        # Without the widget extension there are no widgets to feed: the context that asks iOS
+        # for the widget configuration every 10 seconds and writes their data on every chat
+        # change is not started.
+        t.edit("no-widget-data", "submodules/TelegramUI/Sources/SharedAccountContext.swift",
+               "            self.widgetDataContext = WidgetDataContext(basePath: self.basePath, inForeground: self.applicationBindings.applicationInForeground, activeAccounts: self.activeAccountContexts\n"
+               "            |> map { _, accounts, _ in\n"
+               "                return accounts.map { $0.1.account }\n"
+               "            }, presentationData: self.presentationData, appLockContext: self.appLockContext as! AppLockContextImpl)\n",
+               "            // ilvtg: no widget extension, so no widget data (edit \"no-widget-data\").\n")
     t.append("bazelrc", ".bazelrc", "\n# ilvtg\n" + "\n".join(flags) + "\n")
 
 
@@ -2175,6 +2249,7 @@ def main():
     fake_passcode(t)
     ayu_features(t)
     battery(t)
+    quiet_logs(t)
     extras(t)
     stories_and_locks(t, app)
     chat_ui(t)

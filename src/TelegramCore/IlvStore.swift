@@ -214,6 +214,20 @@ public final class IlvStore {
     public func set(_ value: Any?, forKey key: String) {
         self.lock.lock()
         self.loadIfNeeded()
+        if self.loaded {
+            // Nothing to write when nothing changes (watchers often store the same list again).
+            let current = self.values[key]
+            let unchanged: Bool
+            if let value = value, let current = current {
+                unchanged = (current as? NSObject)?.isEqual(value) ?? false
+            } else {
+                unchanged = value == nil && current == nil
+            }
+            if unchanged {
+                self.lock.unlock()
+                return
+            }
+        }
         if let value = value {
             self.values[key] = value
             self.removedWhileUnloaded.remove(key)
