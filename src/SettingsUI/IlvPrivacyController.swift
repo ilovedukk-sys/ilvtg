@@ -2055,7 +2055,7 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
             ilvRequestNotificationPermission()
         }
         if option == .highQualityMedia {
-            ilvApplyMediaQuality()
+            ilvApplyMediaQuality(switchChanged: true)
         }
         NotificationCenter.default.post(name: Notification.Name("ilvtg.settingsChanged"), object: nil)
         refresh()

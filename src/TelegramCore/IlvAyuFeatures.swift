@@ -373,40 +373,47 @@ public enum IlvEditHistory {
     private static let store = Store()
     private static let messageLimit = 5000
     private static let versionLimit = 20
-    private static let saveQueue = Queue(name: "org.ilvtg.edit-history")
-
     /// In IlvStore's directory: excluded from backups, protected by iOS data protection.
-    private static var fileURL: URL? {
-        return IlvStore.directory?.appendingPathComponent("edit-history.json")
-    }
+    private static let file = IlvFileWriter(fileName: "edit-history.json")
 
     private static func key(_ id: MessageId) -> String {
         return "\(id.peerId.toInt64()):\(id.namespace):\(id.id)"
     }
 
+    /// Stays unloaded while the file cannot be read yet (before the first unlock after a restart).
     private static func loadIfNeeded() {
         if store.loaded {
             return
         }
+        guard let data = IlvStore.readFile(file.url) else {
+            return
+        }
         store.loaded = true
-        if let url = fileURL, let data = try? Data(contentsOf: url), let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
+        if let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
             store.versions = snapshot.versions
             store.order = snapshot.order
         }
     }
 
-    private static func save(_ snapshot: Snapshot) {
-        saveQueue.async {
-            guard let url = fileURL, let data = try? JSONEncoder().encode(snapshot) else {
-                return
-            }
-            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    /// Encoded when the write happens, from the latest contents: a busy channel editing its posts
+    /// is written once a second at most, not on every edit.
+    private static func save() {
+        file.schedule {
+            store.lock.lock()
+            let snapshot = Snapshot(versions: store.versions, order: store.order)
+            store.lock.unlock()
+            return try? JSONEncoder().encode(snapshot)
         }
     }
 
     static func record(_ id: MessageId, previousText: String, date: Int32) {
         store.lock.lock()
         loadIfNeeded()
+        if !store.loaded {
+            // Recording now would replace the file with this one edit.
+            store.lock.unlock()
+            return
+        }
         let messageKey = key(id)
         var list = store.versions[messageKey] ?? []
         if list.last?.text == previousText {
@@ -428,9 +435,8 @@ public enum IlvEditHistory {
             }
             store.order.removeFirst(removed.count)
         }
-        let snapshot = Snapshot(versions: store.versions, order: store.order)
         store.lock.unlock()
-        save(snapshot)
+        save()
     }
 
     /// Earlier versions, oldest first. Empty if the message was never edited while recording.
@@ -454,11 +460,7 @@ public enum IlvEditHistory {
         store.versions = [:]
         store.order = []
         store.lock.unlock()
-        saveQueue.async {
-            if let url = fileURL {
-                try? FileManager.default.removeItem(at: url)
-            }
-        }
+        file.remove()
     }
 }
 

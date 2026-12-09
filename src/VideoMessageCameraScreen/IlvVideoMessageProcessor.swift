@@ -191,10 +191,11 @@ private func ilvProcessVideoFile(input: URL, output: URL, blurFaces: Bool, pitch
 
     var videoDone = false
     var audioDone = audioInput == nil
+    var failed = false
     let deadline = Date().addingTimeInterval(180.0)
 
     while !videoDone || !audioDone {
-        if Date() > deadline || reader.status == .failed || writer.status == .failed {
+        if failed || Date() > deadline || reader.status == .failed || writer.status == .failed {
             reader.cancelReading()
             writer.cancelWriting()
             throw IlvVideoProcessingError.failed
@@ -209,7 +210,12 @@ private func ilvProcessVideoFile(input: URL, output: URL, blurFaces: Bool, pitch
             if let sampleBuffer = videoOutput.copyNextSampleBuffer() {
                 let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
                 if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
-                    if blurFaces, let pool = adaptor.pixelBufferPool {
+                    if blurFaces {
+                        // The original frame must never be written in its place.
+                        guard let pool = adaptor.pixelBufferPool else {
+                            failed = true
+                            return true
+                        }
                         var outputBuffer: CVPixelBuffer?
                         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &outputBuffer)
                         if let outputBuffer = outputBuffer {
@@ -237,15 +243,18 @@ private func ilvProcessVideoFile(input: URL, output: URL, blurFaces: Bool, pitch
         if !audioDone, let audioOutput = audioOutput, let audioInput = audioInput, audioInput.isReadyForMoreMediaData {
             didProgress = true
             if let sampleBuffer = audioOutput.copyNextSampleBuffer() {
-                if !voiceChangers.isEmpty, let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) {
+                if !voiceChangers.isEmpty {
+                    // Audio that cannot be changed is not written: it would carry the real voice.
                     var length = 0
                     var dataPointer: UnsafeMutablePointer<Int8>?
-                    if CMBlockBufferGetDataPointer(blockBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &dataPointer) == kCMBlockBufferNoErr, let dataPointer = dataPointer, CMBlockBufferIsRangeContiguous(blockBuffer, atOffset: 0, length: length) {
-                        let sampleCount = length / 2
-                        dataPointer.withMemoryRebound(to: Int16.self, capacity: sampleCount) { samples in
-                            for channel in 0 ..< voiceChangers.count {
-                                voiceChangers[channel].process(samples.advanced(by: channel), count: sampleCount - channel, stride: voiceChangers.count)
-                            }
+                    guard let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer), CMBlockBufferGetDataPointer(blockBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &dataPointer) == kCMBlockBufferNoErr, let dataPointer = dataPointer, CMBlockBufferIsRangeContiguous(blockBuffer, atOffset: 0, length: length) else {
+                        failed = true
+                        return true
+                    }
+                    let sampleCount = length / 2
+                    dataPointer.withMemoryRebound(to: Int16.self, capacity: sampleCount) { samples in
+                        for channel in 0 ..< voiceChangers.count {
+                            voiceChangers[channel].process(samples.advanced(by: channel), count: sampleCount - channel, stride: voiceChangers.count)
                         }
                     }
                 }
@@ -277,9 +286,10 @@ private func ilvProcessVideoFile(input: URL, output: URL, blurFaces: Bool, pitch
     }
 }
 
-/// Runs the enabled processing on a finished recording segment and hands the result (or the
-/// original, if processing is off or fails) to `completion` on the main queue.
-func ilvProcessVideoMessageResult(_ result: VideoMessageCameraScreen.CaptureResult, completion: @escaping (VideoMessageCameraScreen.CaptureResult) -> Void) {
+/// Runs the enabled processing on a finished recording segment and hands the result to
+/// `completion` on the main queue: the original if processing is off, nil if it failed. A failed
+/// segment is dropped (and its file removed) rather than sent with the face and the real voice.
+func ilvProcessVideoMessageResult(_ result: VideoMessageCameraScreen.CaptureResult, completion: @escaping (VideoMessageCameraScreen.CaptureResult?) -> Void) {
     guard ilvVideoMessageProcessingEnabled, case let .video(video) = result else {
         completion(result)
         return
@@ -290,7 +300,7 @@ func ilvProcessVideoMessageResult(_ result: VideoMessageCameraScreen.CaptureResu
     Queue.concurrentDefaultQueue().async {
         let input = URL(fileURLWithPath: video.videoPath)
         let output = input.deletingLastPathComponent().appendingPathComponent("ilvtg-\(Int64.random(in: 1 ... Int64.max)).mp4")
-        var processed = result
+        var processed: VideoMessageCameraScreen.CaptureResult?
         do {
             try ilvProcessVideoFile(input: input, output: output, blurFaces: blurFaces, pitchRatio: pitchRatio)
             processed = .video(VideoMessageCameraScreen.CaptureResult.Video(videoPath: output.path, dimensions: video.dimensions, duration: video.duration, thumbnail: ilvProcessedThumbnail(video.thumbnail, blurFaces: blurFaces)))
@@ -298,6 +308,7 @@ func ilvProcessVideoMessageResult(_ result: VideoMessageCameraScreen.CaptureResu
             let _ = try? FileManager.default.removeItem(at: input)
         } catch {
             let _ = try? FileManager.default.removeItem(at: output)
+            let _ = try? FileManager.default.removeItem(at: input)
         }
         Queue.mainQueue().async {
             completion(processed)

@@ -30,13 +30,14 @@ func ilvRequestNotificationPermission() {
 
 /// "Best quality": the media picker starts with HD photos and the best video preset. Telegram keeps
 /// both choices in UserDefaults; the picker also checks the switch (edits "hd-photo-default" and
-/// "best-video-default").
-public func ilvApplyMediaQuality() {
+/// "best-video-default"). HD is turned back off only when the switch is turned off: at launch an
+/// HD choice made in the picker itself stays.
+public func ilvApplyMediaQuality(switchChanged: Bool = false) {
     if IlvPrivacy.isEnabled(.highQualityMedia) {
         UserDefaults.standard.set(true, forKey: "TG_photoHighQuality_v0")
         // TGMediaVideoConversionPresetCompressedVeryHigh
         UserDefaults.standard.set(5 as NSNumber, forKey: "TG_preferredVideoPreset_v0")
-    } else {
+    } else if switchChanged {
         UserDefaults.standard.set(false, forKey: "TG_photoHighQuality_v0")
     }
 }

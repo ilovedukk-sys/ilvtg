@@ -631,15 +631,21 @@ private let ilvSponsoredMethods: Set<String> = [
 
 /// "messages.readHistory" -> "messagesreadhistory". Robust against however the generated API
 /// spells the qualified name (dot, underscore, case).
+/// Runs for every request, so it works on the ASCII bytes the generated names are made of.
 func ilvNormalizeMethodName(_ name: String) -> String {
-    var result = ""
-    result.reserveCapacity(name.count)
-    for scalar in name.unicodeScalars {
-        if CharacterSet.alphanumerics.contains(scalar) {
-            result.unicodeScalars.append(scalar)
+    var bytes: [UInt8] = []
+    bytes.reserveCapacity(name.utf8.count)
+    for byte in name.utf8 {
+        switch byte {
+        case UInt8(ascii: "a") ... UInt8(ascii: "z"), UInt8(ascii: "0") ... UInt8(ascii: "9"):
+            bytes.append(byte)
+        case UInt8(ascii: "A") ... UInt8(ascii: "Z"):
+            bytes.append(byte + 32)
+        default:
+            break
         }
     }
-    return result.lowercased()
+    return String(decoding: bytes, as: UTF8.self)
 }
 
 func ilvShouldBlockRequest(_ name: String) -> Bool {
@@ -661,8 +667,12 @@ public enum IlvDeletedMessages {
     private final class Store: @unchecked Sendable {
         let lock = NSLock()
         var loaded = false
-        var ids: [String] = []
-        var set = Set<String>()
+        /// Oldest first, as stored. `set` holds the same ids for lookups: asked for every message
+        /// bubble, so no string is built per lookup.
+        var ids: [MessageId] = []
+        var set = Set<MessageId>()
+        /// Marked before the store could be read (before the first unlock after a restart).
+        var pending: [MessageId] = []
     }
 
     private static let store = Store()
@@ -673,12 +683,42 @@ public enum IlvDeletedMessages {
         return "\(id.peerId.toInt64()):\(id.namespace):\(id.id)"
     }
 
-    private static func loadIfNeeded() {
-        if !store.loaded {
-            store.loaded = true
-            store.ids = IlvStore.shared.stringArray(forKey: defaultsKey) ?? []
-            store.set = Set(store.ids)
+    private static func parse(_ value: String) -> MessageId? {
+        let parts = value.split(separator: ":")
+        guard parts.count == 3, let peer = Int64(parts[0]), let namespace = Int32(parts[1]), let id = Int32(parts[2]) else {
+            return nil
         }
+        return MessageId(peerId: PeerId(peer), namespace: namespace, id: id)
+    }
+
+    private static func loadIfNeeded() {
+        if store.loaded || !IlvStore.shared.isReady {
+            return
+        }
+        store.loaded = true
+        store.ids = (IlvStore.shared.stringArray(forKey: defaultsKey) ?? []).compactMap(parse)
+        store.set = Set(store.ids)
+        if !store.pending.isEmpty {
+            let pending = store.pending
+            store.pending = []
+            insertLocked(pending)
+        }
+    }
+
+    private static func insertLocked(_ ids: [MessageId]) {
+        for id in ids {
+            if store.set.insert(id).inserted {
+                store.ids.append(id)
+            }
+        }
+        if store.ids.count > limit {
+            let removed = store.ids.prefix(store.ids.count - limit)
+            for value in removed {
+                store.set.remove(value)
+            }
+            store.ids.removeFirst(removed.count)
+        }
+        IlvStore.shared.set(store.ids.map(key), forKey: defaultsKey)
     }
 
     /// The chat of the sample messages in the ilvtg settings preview: always shown as deleted.
@@ -691,14 +731,14 @@ public enum IlvDeletedMessages {
         store.lock.lock()
         defer { store.lock.unlock() }
         loadIfNeeded()
-        return store.set.contains(key(id))
+        return store.set.contains(id) || store.pending.contains(id)
     }
 
     public static var count: Int {
         store.lock.lock()
         defer { store.lock.unlock() }
         loadIfNeeded()
-        return store.ids.count
+        return store.ids.count + store.pending.count
     }
 
     static func add(_ ids: [MessageId]) {
@@ -708,21 +748,12 @@ public enum IlvDeletedMessages {
         store.lock.lock()
         defer { store.lock.unlock() }
         loadIfNeeded()
-        for id in ids {
-            let value = key(id)
-            if !store.set.contains(value) {
-                store.set.insert(value)
-                store.ids.append(value)
-            }
+        if !store.loaded {
+            // Saving now would replace the stored marks with these.
+            store.pending.append(contentsOf: ids)
+            return
         }
-        if store.ids.count > limit {
-            let removed = store.ids.prefix(store.ids.count - limit)
-            for value in removed {
-                store.set.remove(value)
-            }
-            store.ids.removeFirst(removed.count)
-        }
-        IlvStore.shared.set(store.ids, forKey: defaultsKey)
+        insertLocked(ids)
     }
 
     /// Every marked message, oldest first.
@@ -730,13 +761,7 @@ public enum IlvDeletedMessages {
         store.lock.lock()
         defer { store.lock.unlock() }
         loadIfNeeded()
-        return store.ids.compactMap { value -> MessageId? in
-            let parts = value.split(separator: ":")
-            guard parts.count == 3, let peer = Int64(parts[0]), let namespace = Int32(parts[1]), let id = Int32(parts[2]) else {
-                return nil
-            }
-            return MessageId(peerId: PeerId(peer), namespace: namespace, id: id)
-        }
+        return store.ids + store.pending
     }
 
     /// Forgets the "deleted" marks. The messages themselves stay until the chat is cleared.
@@ -746,6 +771,7 @@ public enum IlvDeletedMessages {
         store.loaded = true
         store.ids = []
         store.set = []
+        store.pending = []
         IlvStore.shared.removeObject(forKey: defaultsKey)
     }
 }
@@ -1076,6 +1102,7 @@ func ilvWipePersonalData() {
     ])
     IlvFilter.resetCache()
     IlvHiddenChats.resetCache()
+    IlvGhostRead.resetCache()
     IlvTracking.wipe()
     IlvProfileHistory.wipe()
     ilvRemoveChatExports()
@@ -1270,25 +1297,66 @@ public enum IlvChatLock {
 public enum IlvGhostRead {
     private static let key = "ilvtg.ghost.readFloor"
 
-    static func floor(_ peerId: PeerId) -> Int32? {
-        guard let values = IlvStore.shared.dictionary(forKey: key) as? [String: NSNumber] else {
-            return nil
+    /// Postbox asks for every chat whose read state the server resends (a chat list reload asks
+    /// for many), so the marks are parsed once and kept here.
+    private final class Cache: @unchecked Sendable {
+        let lock = NSLock()
+        var floors: [Int64: Int32]?
+    }
+    private static let cache = Cache()
+
+    private static func floorsLocked() -> [Int64: Int32] {
+        if let floors = cache.floors {
+            return floors
         }
-        return values[String(peerId.toInt64())]?.int32Value
+        var floors: [Int64: Int32] = [:]
+        for (peerKey, value) in IlvStore.shared.dictionary(forKey: key) ?? [:] {
+            if let peerId = Int64(peerKey), let number = value as? NSNumber {
+                floors[peerId] = number.int32Value
+            }
+        }
+        if IlvStore.shared.isReady {
+            cache.floors = floors
+        }
+        return floors
+    }
+
+    static func floor(_ peerId: PeerId) -> Int32? {
+        cache.lock.lock()
+        defer { cache.lock.unlock() }
+        return floorsLocked()[peerId.toInt64()]
     }
 
     static func record(_ peerId: PeerId, maxIncomingReadId: Int32) {
         install()
-        var values = (IlvStore.shared.dictionary(forKey: key) as? [String: NSNumber]) ?? [:]
-        let peerKey = String(peerId.toInt64())
-        if let current = values[peerKey]?.int32Value, current >= maxIncomingReadId {
+        cache.lock.lock()
+        defer { cache.lock.unlock() }
+        guard IlvStore.shared.isReady else {
+            // Saving now would replace the stored marks with this one.
             return
         }
-        values[peerKey] = NSNumber(value: maxIncomingReadId)
-        if values.count > 3000, let anyKey = values.keys.first(where: { $0 != peerKey }) {
-            values.removeValue(forKey: anyKey)
+        var floors = floorsLocked()
+        let peerKey = peerId.toInt64()
+        if let current = floors[peerKey], current >= maxIncomingReadId {
+            return
+        }
+        floors[peerKey] = maxIncomingReadId
+        if floors.count > 3000, let anyKey = floors.keys.first(where: { $0 != peerKey }) {
+            floors.removeValue(forKey: anyKey)
+        }
+        cache.floors = floors
+        var values: [String: NSNumber] = [:]
+        for (id, floor) in floors {
+            values[String(id)] = NSNumber(value: floor)
         }
         IlvStore.shared.set(values, forKey: key)
+    }
+
+    /// After the stored marks were removed (fake passcode).
+    static func resetCache() {
+        cache.lock.lock()
+        cache.floors = nil
+        cache.lock.unlock()
     }
 
     /// Lets Postbox ask for the kept mark (edit "ghost-read-floor-hook"). Postbox puts the mark back

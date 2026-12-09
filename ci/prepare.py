@@ -602,7 +602,11 @@ def media_privacy(t: Tree):
            "            self.completion.connect { [weak self] result in\n"
            "                ilvProcessVideoMessageResult(result, completion: { [weak self] processed in\n"
            "                    if let self {\n"
-           "                        self.addCaptureResult(processed)\n"
+           "                        if let processed {\n"
+           "                            self.addCaptureResult(processed)\n"
+           "                        } else {\n"
+           "                            self.restoreRecordedSegments()\n"
+           "                        }\n"
            "                    }\n"
            "                })\n"
            "            }\n")
@@ -2095,7 +2099,7 @@ def release_1_1(t: Tree):
     t.edit("local-notifications-post", "submodules/TelegramUI/Sources/ApplicationContext.swift",
            "            if let strongSelf = self, let (messages, _, notify, threadData) = messageList.last, let firstMessage = messages.first {\n"
            "                if UIApplication.shared.applicationState == .active {\n",
-           "            if let strongSelf = self, UIApplication.shared.applicationState == .background {\n"
+           "            if let strongSelf = self, UIApplication.shared.applicationState != .active {\n"
            "                IlvLocalNotifications.post(context: strongSelf.context, messageList: messageList.map { item in (item.0.map { EngineMessage($0) }, item.2, item.3) })\n"
            "            }\n"
            "            if let strongSelf = self, let (messages, _, notify, threadData) = messageList.last, let firstMessage = messages.first {\n"

@@ -342,7 +342,9 @@ public enum IlvFilter {
             return words
         }
         let words = IlvStore.shared.stringArray(forKey: wordsKey) ?? []
-        cache.words = words
+        if IlvStore.shared.isReady {
+            cache.words = words
+        }
         return words
     }
 
@@ -353,7 +355,9 @@ public enum IlvFilter {
             return users
         }
         let users = Set((IlvStore.shared.stringArray(forKey: usersKey) ?? []).compactMap { Int64($0) })
-        cache.users = users
+        if IlvStore.shared.isReady {
+            cache.users = users
+        }
         return users
     }
 
@@ -502,13 +506,28 @@ private func ilvSeenChatsKey(_ account: Account) -> String {
 private func ilvWatchStrangerChats(account: Account) -> Disposable {
     let key = ilvSeenChatsKey(account)
     let accountPeerId = account.peerId
-    var seen = Set((IlvStore.shared.stringArray(forKey: key) ?? []).compactMap { Int64($0) })
-    var initialized = IlvStore.shared.object(forKey: key) != nil
+    // Oldest first, so the oldest are dropped past the limit: a Set has no order, and dropping
+    // arbitrary chats made them "new" again, archiving chats the user had taken out of the archive.
+    var seenOrder: [Int64] = []
+    var seen = Set<Int64>()
+    var initialized = false
+    var loaded = false
 
     // One serial queue: `seen` is only touched from here.
     let queue = Queue()
     return (account.postbox.tailChatListView(groupId: .root, count: 50, summaryComponents: ChatListEntrySummaryComponents())
     |> deliverOn(queue)).start(next: { next in
+        if !loaded {
+            // Before the first unlock after a restart the store cannot be read yet: every chat
+            // would look new.
+            guard IlvStore.shared.isReady else {
+                return
+            }
+            loaded = true
+            seenOrder = (IlvStore.shared.stringArray(forKey: key) ?? []).compactMap { Int64($0) }
+            seen = Set(seenOrder)
+            initialized = IlvStore.shared.object(forKey: key) != nil
+        }
         let view = next.0
         var strangers: [PeerId] = []
         var changed = false
@@ -521,6 +540,7 @@ private func ilvWatchStrangerChats(account: Account) -> Disposable {
                 continue
             }
             seen.insert(peerId.toInt64())
+            seenOrder.append(peerId.toInt64())
             changed = true
             if !initialized || !IlvPrivacy.isEnabled(.autoArchiveStrangers) {
                 continue
@@ -542,11 +562,25 @@ private func ilvWatchStrangerChats(account: Account) -> Disposable {
         }
         if changed {
             initialized = true
-            var values = Array(seen)
-            if values.count > 3000 {
-                values = Array(values.suffix(3000))
+            if seenOrder.count > 3000 {
+                // The oldest go first, but never a chat on screen now: it would come back as new.
+                var inView = Set<Int64>()
+                for entry in view.entries {
+                    if case let .MessageEntry(data) = entry {
+                        inView.insert(data.index.messageIndex.id.peerId.toInt64())
+                    }
+                }
+                var excess = seenOrder.count - 3000
+                seenOrder.removeAll(where: { value in
+                    if excess > 0 && !inView.contains(value) {
+                        excess -= 1
+                        seen.remove(value)
+                        return true
+                    }
+                    return false
+                })
             }
-            IlvStore.shared.set(values.map { String($0) }, forKey: key)
+            IlvStore.shared.set(seenOrder.map { String($0) }, forKey: key)
         }
         if !strangers.isEmpty {
             let _ = (account.postbox.transaction { transaction -> Void in

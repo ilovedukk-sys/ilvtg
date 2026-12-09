@@ -35,10 +35,15 @@ public enum IlvHiddenChats {
     public static func isHidden(_ peerId: PeerId) -> Bool {
         cache.lock.lock()
         defer { cache.lock.unlock() }
-        if cache.ids == nil {
-            cache.ids = Set(ids)
+        if let cached = cache.ids {
+            return cached.contains(peerId.toInt64())
         }
-        return cache.ids?.contains(peerId.toInt64()) ?? false
+        // Not kept until the store can be read: hidden chats would show for the whole session.
+        let current = Set(ids)
+        if IlvStore.shared.isReady {
+            cache.ids = current
+        }
+        return current.contains(peerId.toInt64())
     }
 
     static func resetCache() {
@@ -148,29 +153,28 @@ public enum IlvTracking {
         }
     }
 
-    // The log: user id -> sessions, newest last, at most 300 per user.
+    // The log: user id -> sessions, newest last, at most 300 per user. Only used on `queue`.
     private static var log: [String: [[Int32]]]?
+    private static let file = IlvFileWriter(fileName: "activity.json")
 
-    private static var fileURL: URL? {
-        return IlvStore.directory?.appendingPathComponent("activity.json")
-    }
-
-    private static func loadLog() -> [String: [[Int32]]] {
+    /// nil while the file cannot be read yet (before the first unlock after a restart).
+    private static func loadLog() -> [String: [[Int32]]]? {
         if let log = log {
             return log
         }
-        var value: [String: [[Int32]]] = [:]
-        if let url = fileURL, let data = try? Data(contentsOf: url), let decoded = try? JSONDecoder().decode([String: [[Int32]]].self, from: data) {
-            value = decoded
+        guard let data = IlvStore.readFile(file.url) else {
+            return nil
         }
+        let value = (try? JSONDecoder().decode([String: [[Int32]]].self, from: data)) ?? [:]
         log = value
         return value
     }
 
+    /// Several people changing status at once are written in one go.
     private static func saveLog(_ value: [String: [[Int32]]]) {
         log = value
-        if let url = fileURL, let data = try? JSONEncoder().encode(value) {
-            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        file.schedule {
+            return try? JSONEncoder().encode(value)
         }
     }
 
@@ -178,7 +182,7 @@ public enum IlvTracking {
     public static func sessions(_ peerId: PeerId) -> Signal<[Session], NoError> {
         return Signal { subscriber in
             queue.async {
-                let items = loadLog()[String(peerId.toInt64())] ?? []
+                let items = loadLog()?[String(peerId.toInt64())] ?? []
                 let result = items.reversed().compactMap { item -> Session? in
                     guard let start = item.first else {
                         return nil
@@ -194,7 +198,9 @@ public enum IlvTracking {
 
     public static func clearLog(_ peerId: PeerId) {
         queue.async {
-            var value = loadLog()
+            guard var value = loadLog() else {
+                return
+            }
             value.removeValue(forKey: String(peerId.toInt64()))
             saveLog(value)
         }
@@ -205,14 +211,14 @@ public enum IlvTracking {
         usersPromise.set([])
         queue.async {
             log = [:]
-            if let url = fileURL {
-                try? FileManager.default.removeItem(at: url)
-            }
+            file.remove()
         }
     }
 
     private static func record(userId: Int64, online: Bool, timestamp: Int32) -> Bool {
-        var value = loadLog()
+        guard var value = loadLog() else {
+            return false
+        }
         let key = String(userId)
         var items = value[key] ?? []
         var cameOnline = false
@@ -303,19 +309,19 @@ public enum IlvProfileHistory {
 
     private static let queue = Queue(name: "org.ilvtg.profile-history")
     private static var store: [String: [[String]]]?
+    private static let file = IlvFileWriter(fileName: "profile-history.json", delay: 2.0)
+    /// People kept: those changed most recently. Large groups bring in many strangers.
+    private static let userLimit = 4000
 
-    private static var fileURL: URL? {
-        return IlvStore.directory?.appendingPathComponent("profile-history.json")
-    }
-
-    private static func load() -> [String: [[String]]] {
+    /// nil while the file cannot be read yet (before the first unlock after a restart).
+    private static func load() -> [String: [[String]]]? {
         if let store = store {
             return store
         }
-        var value: [String: [[String]]] = [:]
-        if let url = fileURL, let data = try? Data(contentsOf: url), let decoded = try? JSONDecoder().decode([String: [[String]]].self, from: data) {
-            value = decoded
+        guard let data = IlvStore.readFile(file.url) else {
+            return nil
         }
+        let value = (try? JSONDecoder().decode([String: [[String]]].self, from: data)) ?? [:]
         store = value
         return value
     }
@@ -348,7 +354,9 @@ public enum IlvProfileHistory {
         let key = String(updated.id.toInt64())
         let date = String(Int32(Date().timeIntervalSince1970))
         queue.async {
-            var value = load()
+            guard var value = load() else {
+                return
+            }
             var items = value[key] ?? []
             for change in changes {
                 items.append([date, change])
@@ -357,9 +365,16 @@ public enum IlvProfileHistory {
                 items.removeFirst(items.count - 20)
             }
             value[key] = items
+            if value.count > userLimit + userLimit / 10 {
+                // Drop the people whose last change is oldest, a tenth at a time.
+                let byLastChange = value.map { ($0.key, Int32($0.value.last?.first ?? "") ?? 0) }.sorted { $0.1 < $1.1 }
+                for (staleKey, _) in byLastChange.prefix(value.count - userLimit) {
+                    value.removeValue(forKey: staleKey)
+                }
+            }
             store = value
-            if let url = fileURL, let data = try? JSONEncoder().encode(value) {
-                try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            file.schedule {
+                return try? JSONEncoder().encode(value)
             }
         }
     }
@@ -368,9 +383,7 @@ public enum IlvProfileHistory {
     static func wipe() {
         queue.async {
             store = [:]
-            if let url = fileURL {
-                try? FileManager.default.removeItem(at: url)
-            }
+            file.remove()
         }
     }
 
@@ -378,7 +391,7 @@ public enum IlvProfileHistory {
     public static func changes(_ peerId: PeerId) -> [Change] {
         var result: [Change] = []
         queue.sync {
-            result = (load()[String(peerId.toInt64())] ?? []).reversed().compactMap { item -> Change? in
+            result = (load()?[String(peerId.toInt64())] ?? []).reversed().compactMap { item -> Change? in
                 guard item.count == 2, let date = Int32(item[0]) else {
                     return nil
                 }
