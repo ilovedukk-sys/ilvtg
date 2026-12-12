@@ -1751,10 +1751,10 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
         backgroundId += 1
     }
     entries.append(.header(1120, .videoFilter, strings.videoFilterHeader))
-    var filterId: Int32 = 1121
+    var videoFilterId: Int32 = 1121
     for filter in IlvVideoFilter.allCases {
-        entries.append(.choice(filterId, .videoFilter, .videoFilter(filter), strings.label(filter), state.videoFilter == filter))
-        filterId += 1
+        entries.append(.choice(videoFilterId, .videoFilter, .videoFilter(filter), strings.label(filter), state.videoFilter == filter))
+        videoFilterId += 1
     }
     entries.append(.header(1140, .videoBeauty, strings.videoBeautyHeader))
     entries.append(.flag(1141, .videoBeauty, .videoBeauty, strings.videoBeauty, state.videoBeauty))
