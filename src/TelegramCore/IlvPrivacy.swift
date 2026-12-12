@@ -131,14 +131,19 @@ public enum IlvPrivacyOption: String, CaseIterable {
     /// Channels, bots and messages that Telegram hides only in its iOS app (App Store rules) open
     /// as they do in Telegram Desktop and on the web. Restrictions for every platform still apply.
     case ignoreIosRestrictions
+    /// Channels, bots and messages Telegram blocks on every platform (terms of service, local laws
+    /// of a country, copyright) open anyway, as far as the server still sends their content.
+    case ignoreAllRestrictions
+    /// Media marked 18+ is shown without the blur, and the age check before such chats is skipped.
+    case showSensitiveContent
 
     public var defaultValue: Bool {
         switch self {
-        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline, .streamerWhileRecording, .callsViaServer, .localNotifications, .localNotificationPreviews, .highQualityMedia, .ignoreIosRestrictions:
+        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline, .streamerWhileRecording, .callsViaServer, .localNotifications, .localNotificationPreviews, .highQualityMedia, .ignoreIosRestrictions, .ignoreAllRestrictions:
             return true
         case .ghostInPrivateChats, .ghostInGroups:
             return true
-        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .ghostReadAfterSend, .ghostReadAfterReaction, .ghostSilentSend, .ghostStoryWarning, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .developerStats, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers, .localDrafts, .hideReactions, .rearCameraVideoMessages, .attachCameraOnTap, .noLinkPreviews, .checkUpdates:
+        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .ghostReadAfterSend, .ghostReadAfterReaction, .ghostSilentSend, .ghostStoryWarning, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .developerStats, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers, .localDrafts, .hideReactions, .rearCameraVideoMessages, .attachCameraOnTap, .noLinkPreviews, .checkUpdates, .showSensitiveContent:
             return false
         }
     }

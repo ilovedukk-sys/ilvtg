@@ -84,8 +84,8 @@ public struct IlvStrings {
     var contentHeader: String { return t("ЗАЩИЩЁННЫЙ КОНТЕНТ", "PROTECTED CONTENT") }
     var contentFooter: String {
         return t(
-            "В чатах и каналах с запретом копирования можно копировать текст, сохранять медиа и делать скриншоты. Пересылка оттуда тоже работает: сообщения отправляются от вас как новые, фото, видео, голосовые и файлы скачиваются и загружаются заново. «Разрешить скриншоты» снимает блокировку снимков экрана (в том числе у одноразовых фото и видео и в секретных чатах), и собеседник не получает уведомление о скриншоте. Одноразовые фото и видео можно сохранить: долгое нажатие → «Сохранить в галерею».\n\n«Открывать скрытое для iOS»: каналы, боты и сообщения, которые Telegram скрывает только в приложении для iPhone из-за правил App Store («couldn't be displayed on your device»), открываются как в Telegram Desktop и веб-версии. Ограничения, которые Telegram применяет на всех платформах, остаются.",
-            "In chats and channels that restrict saving content you can copy text, save media and take screenshots. Forwarding works too: messages are sent from you as new ones, and photos, videos, voice messages and files are downloaded and uploaded again. \"Allow screenshots\" lifts the screenshot block (view-once photos and videos and secret chats included) and the other side is not notified. View-once photos and videos can be saved: long-press → \"Save to Gallery\".\n\n\"Open content hidden on iOS\": channels, bots and messages that Telegram hides only in its iPhone app because of App Store rules (\"couldn't be displayed on your device\") open as in Telegram Desktop and on the web. Restrictions Telegram applies on every platform stay."
+            "В чатах и каналах с запретом копирования можно копировать текст, сохранять медиа и делать скриншоты. Пересылка оттуда тоже работает: сообщения отправляются от вас как новые, фото, видео, голосовые и файлы скачиваются и загружаются заново. «Разрешить скриншоты» снимает блокировку снимков экрана (в том числе у одноразовых фото и видео и в секретных чатах), и собеседник не получает уведомление о скриншоте. Одноразовые фото и видео можно сохранить: долгое нажатие → «Сохранить в галерею».\n\n«Открывать скрытое для iOS»: каналы, боты и сообщения, которые Telegram скрывает только в приложении для iPhone из-за правил App Store («couldn't be displayed on your device»), открываются как в Telegram Desktop и веб-версии.\n\n«Открывать заблокированное»: каналы и боты с заглушкой «нарушает правила Telegram», «нарушает местные законы (страна)» или из-за авторских прав открываются, если сервер всё ещё отдаёт их сообщения. Если сервер их не отдаёт, чат будет пустым — это блокировка на стороне Telegram, и приложение её не обойдёт.\n\n«Показывать 18+ без размытия»: медиа с пометкой 18+ видно сразу, без размытия и без проверки возраста.",
+            "In chats and channels that restrict saving content you can copy text, save media and take screenshots. Forwarding works too: messages are sent from you as new ones, and photos, videos, voice messages and files are downloaded and uploaded again. \"Allow screenshots\" lifts the screenshot block (view-once photos and videos and secret chats included) and the other side is not notified. View-once photos and videos can be saved: long-press → \"Save to Gallery\".\n\n\"Open content hidden on iOS\": channels, bots and messages that Telegram hides only in its iPhone app because of App Store rules (\"couldn't be displayed on your device\") open as in Telegram Desktop and on the web.\n\n\"Open blocked content\": channels and bots stubbed for breaking Telegram's terms, the local laws of a country or copyright open as long as the server still sends their messages. If it doesn't, the chat stays empty: that block is on Telegram's side and no app can lift it.\n\n\"Show 18+ without blur\": media marked 18+ shows right away, with no blur and no age check."
         )
     }
     var editHistoryFooter: String {
@@ -376,6 +376,10 @@ public struct IlvStrings {
             return t("Обходить запрет копирования", "Ignore copy restrictions")
         case .ignoreIosRestrictions:
             return t("Открывать скрытое для iOS", "Open content hidden on iOS")
+        case .ignoreAllRestrictions:
+            return t("Открывать заблокированное", "Open blocked content")
+        case .showSensitiveContent:
+            return t("Показывать 18+ без размытия", "Show 18+ without blur")
         case .hideScreenshots:
             return t("Разрешить скриншоты", "Allow screenshots")
         case .keepEditHistory:
@@ -1725,6 +1729,8 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.toggle(81, .content, .ignoreCopyProtection, strings.label(.ignoreCopyProtection), state.value(.ignoreCopyProtection)))
     entries.append(.toggle(82, .content, .hideScreenshots, strings.label(.hideScreenshots), state.value(.hideScreenshots)))
     entries.append(.toggle(83, .content, .ignoreIosRestrictions, strings.label(.ignoreIosRestrictions), state.value(.ignoreIosRestrictions)))
+    entries.append(.toggle(84, .content, .ignoreAllRestrictions, strings.label(.ignoreAllRestrictions), state.value(.ignoreAllRestrictions)))
+    entries.append(.toggle(85, .content, .showSensitiveContent, strings.label(.showSensitiveContent), state.value(.showSensitiveContent)))
     entries.append(.footer(99, .content, strings.contentFooter))
 
     entries.append(.header(1000, .voice, strings.voiceHeader))

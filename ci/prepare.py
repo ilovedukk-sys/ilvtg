@@ -2386,6 +2386,30 @@ def release_1_2(t: Tree):
            "                return component == \"all\"\n"
            "            }\n"
            "            return component == \"all\" || component == platform || contentSettings.addContentRestrictionReasons.contains(component)\n")
+    # Content Telegram blocks on every platform ("violated Telegram's Terms of Service", "violated
+    # local laws (country)", copyright): the stub goes away and the chat loads whatever the server
+    # still sends. Peers and messages each read their rules through one function.
+    t.edit("all-restrictions-peer", "submodules/TelegramCore/Sources/Utils/PeerUtils.swift",
+           "    func restrictionText(platform: String, contentSettings: ContentSettings) -> String? {\n"
+           "        var restrictionInfo: PeerAccessRestrictionInfo?\n",
+           "    func restrictionText(platform: String, contentSettings: ContentSettings) -> String? {\n"
+           "        if IlvPrivacy.isEnabled(.ignoreAllRestrictions) {\n"
+           "            return nil\n"
+           "        }\n"
+           "        var restrictionInfo: PeerAccessRestrictionInfo?\n")
+    t.edit("all-restrictions-message", "submodules/PlatformRestrictionMatching/Sources/PlatformRestrictionMatching.swift",
+           "    func platformText(platform: String, contentSettings: ContentSettings) -> String? {\n",
+           "    func platformText(platform: String, contentSettings: ContentSettings) -> String? {\n"
+           "        if IlvPrivacy.isEnabled(.ignoreAllRestrictions) {\n"
+           "            return nil\n"
+           "        }\n")
+    # 18+ media: no blur, no "sensitive content" alert and no age check (all three ask this).
+    t.edit("sensitive-content", "submodules/TelegramCore/Sources/Utils/PeerUtils.swift",
+           "    func containsSensitiveRule(platform: String, contentSettings: ContentSettings) -> Bool {\n",
+           "    func containsSensitiveRule(platform: String, contentSettings: ContentSettings) -> Bool {\n"
+           "        if IlvPrivacy.isEnabled(.showSensitiveContent) {\n"
+           "            return false\n"
+           "        }\n")
 
     f = "submodules/TelegramVoip/Sources/OngoingCallContext.swift"
     t.edit("call-voice-apply", f,
