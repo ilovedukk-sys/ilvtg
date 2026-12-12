@@ -134,6 +134,12 @@ public struct IlvStrings {
             "The app asks before every outgoing call, so an accidental tap on the call button doesn't ring anyone.\n\nCalls via server: voice and video go through Telegram's servers instead of directly, so the other side never learns your IP address or rough location. Quality barely changes."
         )
     }
+    var callRecordingFooter: String {
+        return t(
+            "Запись звонков: каждый звонок, личный или групповой, записывается в аудиофайл на этом телефоне — ваш голос и голоса собеседников. Записи никуда не отправляются, не попадают в резервные копии и лежат в «Записях звонков»: оттуда их можно сохранить, отправить или удалить. В некоторых странах записывать разговор без согласия собеседника запрещено; звук-предупреждение (два коротких сигнала в начале) сообщает ему о записи.",
+            "Call recording: every call, private or group, is recorded into an audio file on this phone, your voice and everyone else's. Recordings are sent nowhere, kept out of backups and listed under Call recordings, where you can save, send or delete them. Some countries forbid recording a conversation without the other side's consent; the warning beep (two short tones at the start) tells them about it."
+        )
+    }
     var appearanceHeader: String { return t("ОФОРМЛЕНИЕ", "APPEARANCE") }
     var appearanceFooter: String {
         return t(
@@ -207,6 +213,21 @@ public struct IlvStrings {
         )
     }
     var appFontRestart: String { return t("Шрифт сменится после перезапуска приложения", "The font changes after restarting the app") }
+    var streaksHeader: String { return t("СТРИКИ", "STREAKS") }
+    var streaksFooter: String {
+        return t(
+            "Огонёк и число рядом с именем в списке чатов — сколько дней подряд вы с человеком оба писали друг другу. Видно от 3 дней. Если вчера стрик продлился, а сегодня ещё нет, вечером рядом появятся песочные часы ⏳, а в 20:00 придёт напоминание. Стрик сгорает, если за день кто-то из вас не написал. Считается по переписке на этом телефоне, никуда не отправляется и виден только вам.",
+            "A flame and a number next to the name in the chat list: how many days in a row you and the person both wrote to each other. Shown from 3 days. If the streak went on yesterday but not yet today, an hourglass ⏳ appears in the evening and a reminder comes at 20:00. A streak ends when one of you didn't write for a day. It is counted from the messages on this phone, sent nowhere and seen only by you."
+        )
+    }
+    var newYearHeader: String { return t("НОВОГОДНИЙ РЕЖИМ", "NEW YEAR MODE") }
+    var newYearToggle: String { return t("Новогодний режим", "New Year mode") }
+    var newYearFooter: String {
+        return t(
+            "Снег идёт по всему приложению, на нижней панели горит гирлянда, а иконка становится новогодней (iOS покажет об этом уведомление). Выключите режим, и всё вернётся как было, включая прежнюю иконку. Снег и мерцание гирлянды отключаются в режиме энергосбережения и при «Уменьшении движения». Вид и количество снежинок — в «Эффектах в чатах».",
+            "Snow falls across the app, a garland lights up the tab bar and the app icon turns festive (iOS shows a notice about it). Turn the mode off and everything goes back, the earlier icon included. The snow and the twinkling stop in Low Power Mode and with Reduce Motion. The look and amount of snow are in Chat Effects."
+        )
+    }
     func label(_ background: IlvVideoBackground) -> String {
         switch background {
         case .off:
@@ -380,6 +401,14 @@ public struct IlvStrings {
             return t("Открывать заблокированное", "Open blocked content")
         case .showSensitiveContent:
             return t("Показывать 18+ без размытия", "Show 18+ without blur")
+        case .showStreaks:
+            return t("Показывать стрики", "Show streaks")
+        case .recordCalls:
+            return t("Записывать звонки", "Record calls")
+        case .recordCallsBeep:
+            return t("Звук-предупреждение собеседнику", "Warning beep for the other side")
+        case .streakReminders:
+            return t("Напоминать, что стрик сгорит", "Remind before a streak ends")
         case .hideScreenshots:
             return t("Разрешить скриншоты", "Allow screenshots")
         case .keepEditHistory:
@@ -719,6 +748,10 @@ private extension IlvStrings {
             return t("Свои цвета", "Own Colors")
         case .interface:
             return t("Интерфейс", "Interface")
+        case .newYear:
+            return t("Новогодний режим", "New Year Mode")
+        case .streaks:
+            return t("Стрики", "Streaks")
         case .font:
             return t("Шрифт", "Font")
         case .bubbles:
@@ -775,6 +808,10 @@ private extension IlvStrings {
             return t("Палитры, сообщения, фон", "Palettes, messages, background")
         case .interface:
             return t("Старый дизайн, стример, ID", "Classic design, streamer, IDs")
+        case .newYear:
+            return t("Снег, гирлянда, иконка", "Snow, garland, icon")
+        case .streaks:
+            return t("Огонёк за дни переписки подряд", "A flame for days of chatting in a row")
         case .font:
             return t("Шрифт всего приложения", "The font of the whole app")
         case .bubbles:
@@ -866,6 +903,8 @@ private enum IlvSubpage: Int, CaseIterable {
     case passcode
     case lockedChats
     case calls
+    case newYear
+    case streaks
     case colors
     case interface
     case font
@@ -887,7 +926,7 @@ private enum IlvSubpage: Int, CaseIterable {
             return .messages
         case .passcode, .lockedChats, .calls:
             return .security
-        case .colors, .interface, .font, .bubbles, .effects, .tabs:
+        case .newYear, .streaks, .colors, .interface, .font, .bubbles, .effects, .tabs:
             return .appearance
         case .location, .battery, .export, .developer, .updates:
             return .other
@@ -926,6 +965,10 @@ private enum IlvSubpage: Int, CaseIterable {
             return [.palettePresets, .paletteOwn, .paletteMore]
         case .interface:
             return [.appearance]
+        case .newYear:
+            return [.newYear]
+        case .streaks:
+            return [.streaks]
         case .font:
             return [.appFont]
         case .bubbles:
@@ -981,6 +1024,10 @@ private enum IlvSubpage: Int, CaseIterable {
             return IlvIcon(symbol: "paintpalette.fill", color: 0xFF2D55)
         case .interface:
             return IlvIcon(symbol: "square.grid.2x2.fill", color: 0xAF52DE)
+        case .newYear:
+            return IlvIcon(symbol: "gift.fill", color: 0xFF3B30)
+        case .streaks:
+            return IlvIcon(symbol: "flame.fill", color: 0xFF9500)
         case .font:
             return IlvIcon(symbol: "textformat", color: 0x5856D6)
         case .bubbles:
@@ -1139,6 +1186,8 @@ private enum IlvPrivacySection: Int32 {
     case videoFilter
     case videoBeauty
     case appFont
+    case newYear
+    case streaks
 }
 
 /// A row of the "Own colors" page: a ready-made palette or one color.
@@ -1170,12 +1219,13 @@ private enum IlvPrivacyAction: Equatable {
     case readAllLocally
     case resetPalette
     case checkUpdatesNow
+    case openCallRecordings
 
     var isDestructive: Bool {
         switch self {
         case .resetChats, .clearDeletedMarks, .clearDuress, .clearEditHistory, .resetPalette:
             return true
-        case .exportChat, .disableLocation, .setDuress, .applyBatterySaving, .openEnergySettings, .lockChat, .openJournal, .addFilterWord, .openAppIcons, .openHiddenChats, .openTracking, .openTemplates, .openTextSize, .renameTabs, .addGhostFolder, .readAllLocally, .checkUpdatesNow:
+        case .exportChat, .disableLocation, .setDuress, .applyBatterySaving, .openEnergySettings, .lockChat, .openJournal, .addFilterWord, .openAppIcons, .openHiddenChats, .openTracking, .openTemplates, .openTextSize, .renameTabs, .addGhostFolder, .readAllLocally, .checkUpdatesNow, .openCallRecordings:
             return false
         }
     }
@@ -1188,6 +1238,7 @@ private enum IlvFlag: Equatable {
     case palettePerAccount
     case effectsEverywhere
     case videoBeauty
+    case newYear
 }
 
 /// One-of-many rows.
@@ -1530,6 +1581,7 @@ private struct IlvPrivacyState: Equatable {
     var videoFilter: IlvVideoFilter
     var videoBeauty: Bool
     var appFont: IlvAppFont
+    var newYear: Bool
 
     static func current() -> IlvPrivacyState {
         var values: [IlvPrivacyOption: Bool] = [:]
@@ -1537,7 +1589,7 @@ private struct IlvPrivacyState: Equatable {
             values[option] = IlvPrivacy.isEnabled(option)
         }
         let coordinate = IlvLocationEmulation.coordinate
-        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount(), deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order, accentId: IlvAppearance.accentId, shownActivities: IlvActivityFilter.shownKinds().map { $0.rawValue }.sorted(), ghostFolderIds: IlvGhostFolders.folderIds(), palette: ilvCurrentPalette(), palettePerAccount: IlvPalette.isPerAccount, palettePreset: IlvPalette.currentPresetId, chatEffect: IlvChatEffect.current, snowLook: IlvChatEffect.snowLook, effectAmount: IlvChatEffect.amount, effectSpeed: IlvChatEffect.speed, effectsEverywhere: IlvChatEffect.everywhere, callVoice: IlvVoicePreset.call, videoBackground: IlvVideoEffects.background, videoFilter: IlvVideoEffects.filter, videoBeauty: IlvVideoEffects.beauty, appFont: IlvAppFont.current)
+        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount(), deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order, accentId: IlvAppearance.accentId, shownActivities: IlvActivityFilter.shownKinds().map { $0.rawValue }.sorted(), ghostFolderIds: IlvGhostFolders.folderIds(), palette: ilvCurrentPalette(), palettePerAccount: IlvPalette.isPerAccount, palettePreset: IlvPalette.currentPresetId, chatEffect: IlvChatEffect.current, snowLook: IlvChatEffect.snowLook, effectAmount: IlvChatEffect.amount, effectSpeed: IlvChatEffect.speed, effectsEverywhere: IlvChatEffect.everywhere, callVoice: IlvVoicePreset.call, videoBackground: IlvVideoEffects.background, videoFilter: IlvVideoEffects.filter, videoBeauty: IlvVideoEffects.beauty, appFont: IlvAppFont.current, newYear: IlvNewYear.isEnabled)
     }
 
     func value(_ option: IlvPrivacyOption) -> Bool {
@@ -1824,6 +1876,17 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
         entries.append(.footer(2619, .chatEffects, strings.chatEffectsFooter))
     }
 
+    entries.append(.header(2760, .streaks, strings.streaksHeader))
+    entries.append(.toggle(2761, .streaks, .showStreaks, strings.label(.showStreaks), state.value(.showStreaks)))
+    if state.value(.showStreaks) {
+        entries.append(.toggle(2762, .streaks, .streakReminders, strings.label(.streakReminders), state.value(.streakReminders)))
+    }
+    entries.append(.footer(2769, .streaks, strings.streaksFooter))
+
+    entries.append(.header(2750, .newYear, strings.newYearHeader))
+    entries.append(.flag(2751, .newYear, .newYear, strings.newYearToggle, state.newYear))
+    entries.append(.footer(2759, .newYear, strings.newYearFooter))
+
     entries.append(.header(240, .tabs, strings.tabsHeader))
     entries.append(.flag(242, .tabs, .showCallsTab, strings.showCallsTab, showCallsTab))
     entries.append(.flag(243, .tabs, .showTabTitles, strings.showTabTitles, !state.hideTabTitles))
@@ -1872,7 +1935,12 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.header(380, .calls, strings.t("ЗВОНКИ", "CALLS")))
     entries.append(.toggle(381, .calls, .confirmCalls, strings.label(.confirmCalls), state.value(.confirmCalls)))
     entries.append(.toggle(382, .calls, .callsViaServer, strings.label(.callsViaServer), state.value(.callsViaServer)))
-    entries.append(.footer(399, .calls, strings.callsFooter))
+    entries.append(.toggle(383, .calls, .recordCalls, strings.label(.recordCalls), state.value(.recordCalls)))
+    if state.value(.recordCalls) {
+        entries.append(.toggle(384, .calls, .recordCallsBeep, strings.label(.recordCallsBeep), state.value(.recordCallsBeep)))
+    }
+    entries.append(.action(385, .calls, .openCallRecordings, strings.t("Записи звонков…", "Call recordings…")))
+    entries.append(.footer(399, .calls, strings.callsFooter + "\n\n" + strings.callRecordingFooter))
 
     entries.append(.header(290, .developer, strings.t("ДЛЯ РАЗРАБОТЧИКОВ", "FOR DEVELOPERS")))
     entries.append(.toggle(291, .developer, .developerStats, strings.label(.developerStats), state.value(.developerStats)))
@@ -2207,6 +2275,9 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
         if option == .highQualityMedia {
             ilvApplyMediaQuality(switchChanged: true)
         }
+        if option == .showStreaks {
+            NotificationCenter.default.post(name: IlvStreaks.didChangeNotification, object: nil)
+        }
         NotificationCenter.default.post(name: Notification.Name("ilvtg.settingsChanged"), object: nil)
         refresh()
     }, setGhostMode: { value in
@@ -2220,6 +2291,9 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
             IlvPalette.isPerAccount = value
         case .effectsEverywhere:
             IlvChatEffect.everywhere = value
+        case .newYear:
+            IlvNewYear.isEnabled = value
+            ilvApplyNewYearIcon(context: context, enabled: value)
         case .videoBeauty:
             IlvVideoEffects.beauty = value
         case .showCallsTab:
@@ -2315,6 +2389,8 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
             pushControllerImpl?(ilvTrackingController(context: context))
         case .openTemplates:
             pushControllerImpl?(ilvTemplatesController(context: context))
+        case .openCallRecordings:
+            pushControllerImpl?(ilvCallRecordingsController(context: context))
         case .openTextSize:
             pushControllerImpl?(themeSettingsController(context: context, focusOnItemTag: .fontSize))
         case .renameTabs:
@@ -2500,4 +2576,21 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
 /// Settings → "ilvtg", and Settings → Privacy and Security → "ilvtg Privacy".
 public func ilvPrivacyController(context: AccountContext) -> ViewController {
     return ilvSettingsController(context: context, page: .root)
+}
+
+/// New Year mode switches the app icon to the New Year one and back to the icon set before it.
+private func ilvApplyNewYearIcon(context: AccountContext, enabled: Bool) {
+    let bindings = context.sharedContext.applicationBindings
+    let current = bindings.getAlternateIconName()
+    if enabled {
+        if current != IlvNewYear.iconName {
+            IlvNewYear.previousIcon = current ?? ""
+            bindings.requestSetAlternateIconName(IlvNewYear.iconName, { _ in })
+        }
+    } else if let previous = IlvNewYear.previousIcon {
+        IlvNewYear.previousIcon = nil
+        if current == IlvNewYear.iconName {
+            bindings.requestSetAlternateIconName(previous.isEmpty ? nil : previous, { _ in })
+        }
+    }
 }

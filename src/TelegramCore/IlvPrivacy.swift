@@ -136,14 +136,22 @@ public enum IlvPrivacyOption: String, CaseIterable {
     case ignoreAllRestrictions
     /// Media marked 18+ is shown without the blur, and the age check before such chats is skipped.
     case showSensitiveContent
+    /// 🔥 and the number of days in a row on which both of you wrote, in the chat list.
+    case showStreaks
+    /// A notification at 20:00 when a streak would end at midnight.
+    case streakReminders
+    /// Every call (1:1 and group) is recorded into an audio file on this phone.
+    case recordCalls
+    /// Two short beeps tell the other side that the call is recorded.
+    case recordCallsBeep
 
     public var defaultValue: Bool {
         switch self {
-        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline, .streamerWhileRecording, .callsViaServer, .localNotifications, .localNotificationPreviews, .highQualityMedia, .ignoreIosRestrictions, .ignoreAllRestrictions:
+        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline, .streamerWhileRecording, .callsViaServer, .localNotifications, .localNotificationPreviews, .highQualityMedia, .ignoreIosRestrictions, .ignoreAllRestrictions, .showStreaks, .streakReminders, .recordCallsBeep:
             return true
         case .ghostInPrivateChats, .ghostInGroups:
             return true
-        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .ghostReadAfterSend, .ghostReadAfterReaction, .ghostSilentSend, .ghostStoryWarning, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .developerStats, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers, .localDrafts, .hideReactions, .rearCameraVideoMessages, .attachCameraOnTap, .noLinkPreviews, .checkUpdates, .showSensitiveContent:
+        case .hideReadReceipts, .hideStoryViews, .hideOnlineStatus, .hideTyping, .ghostReadAfterSend, .ghostReadAfterReaction, .ghostSilentSend, .ghostStoryWarning, .blurFacesInVideoMessages, .streamerMode, .hidePremiumPromos, .hideStories, .classicDesign, .developerStats, .panicShake, .clearCacheOnLaunch, .secondsInTimestamps, .exactLastSeen, .confirmMediaSend, .autoArchiveStrangers, .localDrafts, .hideReactions, .rearCameraVideoMessages, .attachCameraOnTap, .noLinkPreviews, .checkUpdates, .showSensitiveContent, .recordCalls:
             return false
         }
     }

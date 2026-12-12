@@ -91,3 +91,86 @@ public enum IlvAppFont: String, CaseIterable {
         }
     }
 }
+
+/// New Year mode (1.3): snow over the whole app, a garland on the tab bar and the New Year app
+/// icon, all switched by one setting. The tab bar's garland reads the mirrored UserDefaults value
+/// and follows `didChangeNotification`; the chat effect views draw `IlvChatEffect.shown`.
+public enum IlvNewYear {
+    public static let storeKey = "ilvtg.newYear"
+    public static let didChangeNotification = Notification.Name("ilvtg.newYearChanged")
+    /// The alternate icon made from branding/icons/08-new-year.png.
+    public static let iconName = "IlvNewYear"
+    private static let previousIconKey = "ilvtg.newYear.previousIcon"
+
+    public static var isEnabled: Bool {
+        get {
+            return IlvStore.shared.bool(forKey: storeKey)
+        }
+        set {
+            IlvStore.shared.set(newValue ? true : nil, forKey: storeKey)
+            NotificationCenter.default.post(name: didChangeNotification, object: nil)
+            NotificationCenter.default.post(name: IlvChatEffect.didChangeNotification, object: nil)
+        }
+    }
+
+    /// The icon that was set before the New Year one: "" for the main icon, nil if the mode did
+    /// not change the icon.
+    public static var previousIcon: String? {
+        get {
+            return IlvStore.shared.string(forKey: previousIconKey)
+        }
+        set {
+            IlvStore.shared.set(newValue, forKey: previousIconKey)
+        }
+    }
+}
+
+public extension IlvChatEffect {
+    /// The effect the chat and app-wide effect views draw: snow in New Year mode.
+    static var shown: IlvChatEffect {
+        return IlvNewYear.isEnabled ? .snow : IlvChatEffect.current
+    }
+
+    /// Whether that effect covers the whole app: always in New Year mode.
+    static var shownEverywhere: Bool {
+        return IlvNewYear.isEnabled || IlvChatEffect.everywhere
+    }
+}
+
+/// Call recordings (1.3): AAC files in the app's Documents, kept out of iCloud and computer
+/// backups. The call audio device writes them (IlvCallRecorder); Settings → ilvtg → Calls lists them.
+public enum IlvCallRecordings {
+    public static var directory: URL? {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return documents.appendingPathComponent("ilvtg-call-recordings", isDirectory: true)
+    }
+
+    /// A new file for a call starting now; its folder is created if needed.
+    public static func newFileURL() -> URL? {
+        guard var directory = IlvCallRecordings.directory else {
+            return nil
+        }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try directory.setResourceValues(values)
+        } catch {
+            return nil
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd-HH-mm-ss"
+        return directory.appendingPathComponent("call-\(formatter.string(from: Date())).m4a")
+    }
+
+    /// The recordings, newest first.
+    public static func all() -> [URL] {
+        guard let directory = IlvCallRecordings.directory, let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
+            return []
+        }
+        return files.filter { $0.pathExtension == "m4a" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+}

@@ -4,6 +4,9 @@
 // finished recording segment passes through ilvProcessVideoMessageResult before the screen sees
 // it (edit "video-message-process"); live upload of the unprocessed file is disabled while any
 // of this is on (edit "video-message-no-live-upload").
+//
+// The gallery's "Send as round video" (1.3) writes any video as a video message here too
+// (ilvMakeRoundVideoMessage), with the same effects and voice.
 
 import Foundation
 import UIKit
@@ -12,6 +15,7 @@ import CoreImage
 import Vision
 import SwiftSignalKit
 import TelegramCore
+import AccountContext
 
 var ilvVideoMessageProcessingEnabled: Bool {
     return IlvPrivacy.isEnabled(.blurFacesInVideoMessages) || IlvVoicePreset.current.pitchRatio != nil || IlvVideoEffects.isAnyEnabled
@@ -552,4 +556,243 @@ private func ilvProcessedThumbnail(_ image: UIImage, effects: IlvVideoEffectsCon
         return image
     }
     return UIImage(cgImage: output, scale: image.scale, orientation: image.imageOrientation)
+}
+
+// MARK: - Gallery video as a round video message (1.3)
+
+private let ilvRoundVideoSide = 400
+private let ilvRoundVideoMaxDuration = 60.0
+
+/// The centered square of an upright frame, scaled to `side`×`side` with its origin at zero.
+private func ilvRoundSquare(_ image: CIImage, side: CGFloat) -> CIImage {
+    let extent = image.extent
+    let size = min(extent.width, extent.height)
+    if size < 1.0 || !size.isFinite {
+        return image
+    }
+    let crop = CGRect(x: extent.midX - size / 2.0, y: extent.midY - size / 2.0, width: size, height: size)
+    let square = image.cropped(to: crop).transformed(by: CGAffineTransform(translationX: -crop.minX, y: -crop.minY))
+    let scaled = square.applyingFilter("CILanczosScaleTransform", parameters: [
+        kCIInputScaleKey: side / size,
+        kCIInputAspectRatioKey: 1.0
+    ])
+    return scaled.cropped(to: CGRect(x: 0.0, y: 0.0, width: side, height: side))
+}
+
+/// Writes `asset` into `output` as a round video message: the centered square scaled to 400×400
+/// at 30 fps at most, the first 60 seconds, mono AAC; with the enabled effects and voice, as a
+/// recorded video message gets them. Synchronous; call it off the main thread.
+private func ilvWriteRoundVideo(asset: AVAsset, output: URL, effects: IlvVideoEffectsConfig, pitchRatio: Float?) throws -> (duration: Double, thumbnail: UIImage?) {
+    guard let videoTrack = asset.tracks(withMediaType: .video).first else {
+        throw IlvVideoProcessingError.failed
+    }
+    let audioTrack = asset.tracks(withMediaType: .audio).first
+    let assetDuration = CMTimeGetSeconds(asset.duration)
+    guard assetDuration.isFinite, assetDuration > 0.0 else {
+        throw IlvVideoProcessingError.failed
+    }
+    let duration = min(assetDuration, ilvRoundVideoMaxDuration)
+
+    let reader = try AVAssetReader(asset: asset)
+    reader.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: duration, preferredTimescale: 600))
+    let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
+    writer.shouldOptimizeForNetworkUse = true
+
+    let videoOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+    ])
+    videoOutput.alwaysCopiesSampleData = false
+    guard reader.canAdd(videoOutput) else {
+        throw IlvVideoProcessingError.failed
+    }
+    reader.add(videoOutput)
+
+    let side = ilvRoundVideoSide
+    let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        AVVideoCodecKey: AVVideoCodecType.h264,
+        AVVideoWidthKey: side,
+        AVVideoHeightKey: side,
+        AVVideoCompressionPropertiesKey: [
+            AVVideoAverageBitRateKey: 1_000_000,
+            AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel
+        ]
+    ])
+    videoInput.expectsMediaDataInRealTime = false
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoInput, sourcePixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        kCVPixelBufferWidthKey as String: side,
+        kCVPixelBufferHeightKey as String: side
+    ])
+    guard writer.canAdd(videoInput) else {
+        throw IlvVideoProcessingError.failed
+    }
+    writer.add(videoInput)
+
+    let sampleRate: Double = 48000.0
+    var audioOutput: AVAssetReaderTrackOutput?
+    var audioInput: AVAssetWriterInput?
+    if let audioTrack = audioTrack {
+        let output = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: 1
+        ])
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 64000
+        ])
+        input.expectsMediaDataInRealTime = false
+        if reader.canAdd(output) && writer.canAdd(input) {
+            reader.add(output)
+            writer.add(input)
+            audioOutput = output
+            audioInput = input
+        }
+    }
+
+    let ciContext = CIContext(options: [.cacheIntermediates: false])
+    let frameProcessor = effects.processesVideo ? IlvFrameProcessor(config: effects) : nil
+    let (orientation, _) = ilvOrientation(for: videoTrack.preferredTransform)
+    let voiceChanger: IlvVoiceChanger? = (pitchRatio != nil && audioInput != nil) ? IlvVoiceChanger(ratio: pitchRatio ?? 1.0, sampleRate: sampleRate) : nil
+    let bounds = CGRect(x: 0.0, y: 0.0, width: CGFloat(side), height: CGFloat(side))
+    // Frames closer together than this are skipped: 30 fps at most.
+    let minFrameInterval = CMTime(value: 1, timescale: 31)
+
+    guard reader.startReading(), writer.startWriting() else {
+        throw IlvVideoProcessingError.failed
+    }
+    writer.startSession(atSourceTime: .zero)
+
+    var thumbnail: UIImage?
+    var lastFrameTime: CMTime?
+    var videoDone = false
+    var audioDone = audioInput == nil
+    var failed = false
+    let deadline = Date().addingTimeInterval(300.0)
+
+    while !videoDone || !audioDone {
+        if failed || Date() > deadline || reader.status == .failed || writer.status == .failed {
+            reader.cancelReading()
+            writer.cancelWriting()
+            throw IlvVideoProcessingError.failed
+        }
+        let progressed = autoreleasepool { () -> Bool in
+            var didProgress = false
+
+            if !videoDone && videoInput.isReadyForMoreMediaData {
+                didProgress = true
+                if let sampleBuffer = videoOutput.copyNextSampleBuffer() {
+                    let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                    if let lastFrameTime = lastFrameTime, CMTimeCompare(CMTimeSubtract(time, lastFrameTime), minFrameInterval) < 0 {
+                        return true
+                    }
+                    guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer), let pool = adaptor.pixelBufferPool else {
+                        failed = true
+                        return true
+                    }
+                    var outputBuffer: CVPixelBuffer?
+                    CVPixelBufferPoolCreatePixelBuffer(nil, pool, &outputBuffer)
+                    guard let outputBuffer = outputBuffer else {
+                        failed = true
+                        return true
+                    }
+                    var square = ilvRoundSquare(CIImage(cvPixelBuffer: pixelBuffer).oriented(orientation), side: CGFloat(side))
+                    if let frameProcessor = frameProcessor {
+                        square = frameProcessor.process(square, coverWithoutFaces: thumbnail == nil)
+                    }
+                    ciContext.render(square, to: outputBuffer, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
+                    if thumbnail == nil, let cgImage = ciContext.createCGImage(square, from: bounds) {
+                        thumbnail = UIImage(cgImage: cgImage)
+                    }
+                    if adaptor.append(outputBuffer, withPresentationTime: time) {
+                        lastFrameTime = time
+                    } else {
+                        videoDone = true
+                        videoInput.markAsFinished()
+                    }
+                } else {
+                    videoDone = true
+                    videoInput.markAsFinished()
+                }
+            }
+
+            if !audioDone, let audioOutput = audioOutput, let audioInput = audioInput, audioInput.isReadyForMoreMediaData {
+                didProgress = true
+                if let sampleBuffer = audioOutput.copyNextSampleBuffer() {
+                    if let voiceChanger = voiceChanger {
+                        // Audio that cannot be changed is not written: it would carry the real voice.
+                        var length = 0
+                        var dataPointer: UnsafeMutablePointer<Int8>?
+                        guard let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer), CMBlockBufferGetDataPointer(blockBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &dataPointer) == kCMBlockBufferNoErr, let dataPointer = dataPointer, CMBlockBufferIsRangeContiguous(blockBuffer, atOffset: 0, length: length) else {
+                            failed = true
+                            return true
+                        }
+                        let sampleCount = length / 2
+                        dataPointer.withMemoryRebound(to: Int16.self, capacity: sampleCount) { samples in
+                            voiceChanger.process(samples, count: sampleCount, stride: 1)
+                        }
+                    }
+                    if !audioInput.append(sampleBuffer) {
+                        audioDone = true
+                        audioInput.markAsFinished()
+                    }
+                } else {
+                    audioDone = true
+                    audioInput.markAsFinished()
+                }
+            }
+
+            return didProgress
+        }
+        if !progressed {
+            usleep(2000)
+        }
+    }
+
+    let semaphore = DispatchSemaphore(value: 0)
+    writer.finishWriting {
+        semaphore.signal()
+    }
+    semaphore.wait()
+    if writer.status != .completed || thumbnail == nil {
+        throw IlvVideoProcessingError.failed
+    }
+    return (duration, thumbnail)
+}
+
+/// The gallery's "Send as round video" (IlvMediaHooks.makeRoundVideo, installed by TelegramUI):
+/// the video as a ready video message file, or nil when it could not be converted.
+public func ilvMakeRoundVideoMessage(context: AccountContext, asset: AVAsset) -> Signal<TelegramMediaFile?, NoError> {
+    let effects = IlvVideoEffectsConfig.current()
+    let pitchRatio = IlvVoicePreset.current.pitchRatio
+    return Signal { subscriber in
+        Queue.concurrentDefaultQueue().async {
+            let output = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("ilvtg-round-\(Int64.random(in: 1 ... Int64.max)).mp4")
+            defer {
+                let _ = try? FileManager.default.removeItem(at: output)
+            }
+            var file: TelegramMediaFile?
+            if let result = try? ilvWriteRoundVideo(asset: asset, output: output, effects: effects, pitchRatio: pitchRatio), let data = try? Data(contentsOf: output) {
+                let dimensions = PixelDimensions(width: Int32(ilvRoundVideoSide), height: Int32(ilvRoundVideoSide))
+                let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
+                context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data, synchronous: true)
+                var previewRepresentations: [TelegramMediaImageRepresentation] = []
+                if let thumbnail = result.thumbnail, let thumbnailData = thumbnail.jpegData(compressionQuality: 0.5) {
+                    let thumbnailResource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
+                    context.engine.resources.storeResourceData(id: EngineMediaResource.Id(thumbnailResource.id), data: thumbnailData, synchronous: true)
+                    previewRepresentations.append(TelegramMediaImageRepresentation(dimensions: dimensions, resource: thumbnailResource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false))
+                }
+                file = TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: previewRepresentations, videoThumbnails: [], immediateThumbnailData: nil, mimeType: "video/mp4", size: Int64(data.count), attributes: [.FileName(fileName: "video.mp4"), .Video(duration: result.duration, size: dimensions, flags: [.instantRoundVideo], preloadSize: nil, coverTime: nil, videoCodec: nil)], alternativeRepresentations: [])
+            }
+            subscriber.putNext(file)
+            subscriber.putCompletion()
+        }
+        return EmptyDisposable
+    }
 }

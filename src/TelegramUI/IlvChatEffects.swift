@@ -51,7 +51,7 @@ final class IlvChatEffectNode: ASDisplayNode {
     }
 
     private func refresh() {
-        let effect: IlvChatEffect = self.isVisibleHere && !IlvChatEffect.everywhere ? IlvChatEffect.current : .off
+        let effect: IlvChatEffect = self.isVisibleHere && !IlvChatEffect.shownEverywhere ? IlvChatEffect.shown : .off
         self.renderer?.update(effect: effect, size: self.currentSize)
     }
 }
@@ -92,7 +92,7 @@ final class IlvAppEffectView: UIView {
     }
 
     private func refresh() {
-        let effect: IlvChatEffect = IlvChatEffect.everywhere && self.window != nil ? IlvChatEffect.current : .off
+        let effect: IlvChatEffect = IlvChatEffect.shownEverywhere && self.window != nil ? IlvChatEffect.shown : .off
         self.renderer?.update(effect: effect, size: self.bounds.size)
     }
 }

@@ -171,7 +171,7 @@ def ghost(t: Tree, name: str, relpath: str, method: str, feature: str, peer: str
 
 
 def privacy_layer(t: Tree):
-    for name in ["IlvStore", "IlvPrivacy", "IlvVoice", "IlvEffects", "IlvChatExport", "IlvAyuFeatures", "IlvTools", "IlvSpy", "IlvPalette"]:
+    for name in ["IlvStore", "IlvPrivacy", "IlvVoice", "IlvEffects", "IlvChatExport", "IlvAyuFeatures", "IlvTools", "IlvSpy", "IlvPalette", "IlvStreaks"]:
         t.copy("core-" + name, ROOT / f"src/TelegramCore/{name}.swift", CORE + f"Ilv/{name}.swift")
 
     # Single choke point for telemetry and sponsored content: both request entry points of
@@ -2430,6 +2430,455 @@ def release_1_2(t: Tree):
              "}\n")
 
 
+CALL_RECORDER_CPP = """\
+#include <AudioToolbox/AudioToolbox.h>
+#include <cstring>
+#include <mutex>
+#include <string>
+
+// ilvtg: call recording (Settings -> ilvtg -> Calls). The playout (everyone else) and the
+// microphone (as sent, after the voice changer) are mixed into one mono AAC file. Both audio
+// threads hand over their 10 ms chunks under a short lock; ExtAudioFileWriteAsync encodes on its
+// own thread. The file is created with the first played chunk and finished when the device that
+// started the recording stops.
+class IlvCallRecorder {
+public:
+    static IlvCallRecorder &shared() {
+        static IlvCallRecorder instance;
+        return instance;
+    }
+
+    void start(std::string const &path, bool beep, uintptr_t owner) {
+        std::lock_guard<std::mutex> lock(_mutex);
+        closeLocked();
+        _path = path;
+        _beep = beep;
+        _owner = owner;
+        _active = true;
+    }
+
+    void stop(uintptr_t owner) {
+        std::lock_guard<std::mutex> lock(_mutex);
+        if (owner != _owner) {
+            return;
+        }
+        closeLocked();
+        _active = false;
+        _owner = 0;
+        _path.clear();
+    }
+
+    void pushPlayout(const void *samples, size_t frames, size_t bytesPerFrame, size_t channels, uint32_t rate) {
+        if (!samples || frames == 0 || channels == 0 || bytesPerFrame != 2 * channels || rate == 0) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(_mutex);
+        if (!_active) {
+            return;
+        }
+        if (!_file && !openLocked(rate)) {
+            _active = false;
+            return;
+        }
+        if (rate != _rate) {
+            return;
+        }
+        if (_mix.size() < frames) {
+            _mix.resize(frames);
+        }
+        const int16_t *input = (const int16_t *)samples;
+        size_t micCount = std::min(frames, _mic.size());
+        for (size_t i = 0; i < frames; i++) {
+            int32_t value = 0;
+            for (size_t c = 0; c < channels; c++) {
+                value += input[i * channels + c];
+            }
+            value /= (int32_t)channels;
+            if (i < micCount) {
+                value += _mic[i];
+            }
+            _mix[i] = (int16_t)std::max(-32768, std::min(32767, value));
+        }
+        if (micCount > 0) {
+            _mic.erase(_mic.begin(), _mic.begin() + micCount);
+        }
+        AudioBufferList list;
+        list.mNumberBuffers = 1;
+        list.mBuffers[0].mNumberChannels = 1;
+        list.mBuffers[0].mDataByteSize = (UInt32)(frames * 2);
+        list.mBuffers[0].mData = _mix.data();
+        if (ExtAudioFileWriteAsync(_file, (UInt32)frames, &list) != noErr) {
+            closeLocked();
+            _active = false;
+        }
+    }
+
+    void pushMic(const void *samples, size_t frames, size_t bytesPerFrame, size_t channels, uint32_t rate) {
+        if (!samples || frames == 0 || channels == 0 || bytesPerFrame != 2 * channels) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(_mutex);
+        if (!_active || !_file || rate != _rate) {
+            return;
+        }
+        const int16_t *input = (const int16_t *)samples;
+        for (size_t i = 0; i < frames; i++) {
+            int32_t value = 0;
+            for (size_t c = 0; c < channels; c++) {
+                value += input[i * channels + c];
+            }
+            _mic.push_back((int16_t)(value / (int32_t)channels));
+        }
+        // One second at most waits for the playout.
+        if (_mic.size() > _rate) {
+            _mic.erase(_mic.begin(), _mic.begin() + (_mic.size() - _rate));
+        }
+    }
+
+    // The outgoing audio with two short beeps when a recording begins (if enabled): the other side
+    // hears that the call is recorded. nullptr when there is nothing to add.
+    const void *beep(const void *samples, size_t frames, size_t bytesPerFrame, size_t channels, uint32_t rate) {
+        if (!samples || frames == 0 || channels == 0 || bytesPerFrame != 2 * channels || rate == 0) {
+            return nullptr;
+        }
+        size_t position = 0;
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            if (!_active || !_beep || !_file) {
+                return nullptr;
+            }
+            position = _beepPosition;
+            if (position >= (size_t)rate * 6 / 10) {
+                _beep = false;
+                return nullptr;
+            }
+            _beepPosition += frames;
+        }
+        size_t count = frames * channels;
+        if (_beepBuffer.size() < count) {
+            _beepBuffer.resize(count);
+        }
+        const int16_t *input = (const int16_t *)samples;
+        double beepLength = (double)rate * 0.15;
+        for (size_t i = 0; i < frames; i++) {
+            double t = (double)(position + i);
+            double tone = 0.0;
+            if (t < beepLength || (t >= 2.0 * beepLength && t < 3.0 * beepLength)) {
+                tone = std::sin(2.0 * M_PI * 1000.0 * t / (double)rate) * 6000.0;
+            }
+            for (size_t c = 0; c < channels; c++) {
+                int32_t value = (int32_t)input[i * channels + c] + (int32_t)tone;
+                _beepBuffer[i * channels + c] = (int16_t)std::max(-32768, std::min(32767, value));
+            }
+        }
+        return _beepBuffer.data();
+    }
+
+private:
+    bool openLocked(uint32_t rate) {
+        if (_path.empty()) {
+            return false;
+        }
+        CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, (const UInt8 *)_path.c_str(), (CFIndex)_path.size(), false);
+        if (!url) {
+            return false;
+        }
+        AudioStreamBasicDescription aac;
+        memset(&aac, 0, sizeof(aac));
+        aac.mSampleRate = rate;
+        aac.mFormatID = kAudioFormatMPEG4AAC;
+        aac.mChannelsPerFrame = 1;
+        ExtAudioFileRef file = nullptr;
+        OSStatus status = ExtAudioFileCreateWithURL(url, kAudioFileM4AType, &aac, nullptr, kAudioFileFlags_EraseFile, &file);
+        CFRelease(url);
+        if (status != noErr || !file) {
+            return false;
+        }
+        UInt32 codec = kAppleSoftwareAudioCodecManufacturer;
+        ExtAudioFileSetProperty(file, kExtAudioFileProperty_CodecManufacturer, sizeof(codec), &codec);
+        AudioStreamBasicDescription pcm;
+        memset(&pcm, 0, sizeof(pcm));
+        pcm.mSampleRate = rate;
+        pcm.mFormatID = kAudioFormatLinearPCM;
+        pcm.mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked;
+        pcm.mBitsPerChannel = 16;
+        pcm.mChannelsPerFrame = 1;
+        pcm.mBytesPerFrame = 2;
+        pcm.mFramesPerPacket = 1;
+        pcm.mBytesPerPacket = 2;
+        if (ExtAudioFileSetProperty(file, kExtAudioFileProperty_ClientDataFormat, sizeof(pcm), &pcm) != noErr) {
+            ExtAudioFileDispose(file);
+            return false;
+        }
+        ExtAudioFileWriteAsync(file, 0, nullptr);
+        _file = file;
+        _rate = rate;
+        _beepPosition = 0;
+        _mic.clear();
+        return true;
+    }
+
+    void closeLocked() {
+        if (_file) {
+            ExtAudioFileDispose(_file);
+            _file = nullptr;
+        }
+        _rate = 0;
+        _mic.clear();
+    }
+
+    std::mutex _mutex;
+    std::string _path;
+    bool _active = false;
+    bool _beep = false;
+    uintptr_t _owner = 0;
+    size_t _beepPosition = 0;
+    ExtAudioFileRef _file = nullptr;
+    uint32_t _rate = 0;
+    std::vector<int16_t> _mic;
+    std::vector<int16_t> _mix;
+    std::vector<int16_t> _beepBuffer;
+};
+
+"""
+
+
+def release_1_3(t: Tree):
+    # --- Round videos and voice messages from any video or sound -------------------------------
+    # The gallery cannot import the converters, so TelegramUI hands them over through
+    # IlvMediaHooks (AccountContext) at launch.
+    t.copy("media-hooks-source", ROOT / "src/AccountContext/IlvMediaHooks.swift",
+           "submodules/AccountContext/Sources/IlvMediaHooks.swift")
+    t.copy("picker-convert-source", ROOT / "src/MediaPickerUI/IlvPickerConvert.swift",
+           "submodules/MediaPickerUI/Sources/IlvPickerConvert.swift")
+    t.copy("media-convert-source", ROOT / "src/TelegramUI/IlvMediaConvert.swift",
+           "submodules/TelegramUI/Sources/Ilv/IlvMediaConvert.swift")
+    t.edit("media-hooks-install", "submodules/TelegramUI/Sources/AppDelegate.swift",
+           "                    ilvAttachAppEffects(to: self.mainWindow.hostView.containerView)\n",
+           "                    ilvAttachAppEffects(to: self.mainWindow.hostView.containerView)\n"
+           "                    ilvInstallMediaHooks()\n")
+    # The gallery's ⋯ menu with one video selected: "Send as Round Video" and "Send Sound as Voice
+    # Message". The file goes through the gallery's prepared-messages path, as edited media does.
+    t.edit("picker-round-video", "submodules/MediaPickerUI/Sources/MediaPickerScreen.swift",
+           "                    if price == nil {\n"
+           "                        items.append(.action(ContextMenuActionItem(text: strings.Attachment_SendInHd, icon: { theme in\n",
+           "                    if selectionCount == 1, price == nil, !hasSpoilers, ilvPickerConversionsAvailable, self.preparedCompletion != nil, let selectionContext = self.interaction?.selectionState {\n"
+           "                        var ilvVideoAsset: PHAsset?\n"
+           "                        for case let item as TGMediaAsset in selectionContext.selectedItems() where item.isVideo {\n"
+           "                            ilvVideoAsset = item.backingAsset\n"
+           "                        }\n"
+           "                        if let ilvVideoAsset = ilvVideoAsset {\n"
+           "                            let ilvContext = self.context\n"
+           "                            let ilvSend: (TelegramMediaFile) -> Void = { [weak self] file in\n"
+           "                                guard let self, let preparedCompletion = self.preparedCompletion else {\n"
+           "                                    return\n"
+           "                                }\n"
+           "                                let message: EnqueueMessage = .message(text: \"\", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: file), threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])\n"
+           "                                preparedCompletion(true, .single([LegacyAssetPickerEnqueueMessage(message: message, uniqueId: nil, isFile: false)]), 1, false, nil, nil, { _ in\n"
+           "                                    return nil\n"
+           "                                }, { [weak self] in\n"
+           "                                    self?.dismiss(animated: true)\n"
+           "                                })\n"
+           "                            }\n"
+           "                            let ilvPresent: (ViewController) -> Void = { [weak self] controller in\n"
+           "                                self?.present(controller, in: .window(.root))\n"
+           "                            }\n"
+           "                            for ilvRound in [true, false] {\n"
+           "                                items.append(.action(ContextMenuActionItem(text: ilvRound ? ilvPickerText(\"Отправить как кружок\", \"Send as Round Video\") : ilvPickerText(\"Отправить звук как голосовое\", \"Send Sound as Voice Message\"), icon: { theme in\n"
+           "                                    return generateTintedImage(image: UIImage(systemName: ilvRound ? \"video.circle\" : \"waveform\"), color: theme.contextMenu.primaryColor)\n"
+           "                                }, action: { _, f in\n"
+           "                                    f(.default)\n"
+           "                                    ilvConvertPickedVideo(context: ilvContext, asset: ilvVideoAsset, round: ilvRound, present: ilvPresent, send: ilvSend)\n"
+           "                                })))\n"
+           "                            }\n"
+           "                        }\n"
+           "                    }\n"
+           "                    if price == nil {\n"
+           "                        items.append(.action(ContextMenuActionItem(text: strings.Attachment_SendInHd, icon: { theme in\n")
+    # Files: a single audio or video file asks whether to send it as a voice message, a round video
+    # or a file. The original handling becomes a local function that "as file" calls.
+    f = "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift"
+    t.edit("files-convert-start", f,
+           "documentTypes: documentTypes, completion: { [weak self] urls in\n"
+           "                if let strongSelf = self, !urls.isEmpty {\n"
+           "                    var signals: [Signal<ICloudFileDescription?, NoError>] = []\n",
+           "documentTypes: documentTypes, completion: { [weak self] urls in\n"
+           "                let ilvSendFiles: ([URL]) -> Void = { urls in\n"
+           "                if let strongSelf = self, !urls.isEmpty {\n"
+           "                    var signals: [Signal<ICloudFileDescription?, NoError>] = []\n")
+    t.edit("files-convert-end", f,
+           "                    }))\n"
+           "                }\n"
+           "            }), in: .window(.root))\n"
+           "        })\n"
+           "    }\n"
+           "\n"
+           "    func presentMediaPicker(",
+           "                    }))\n"
+           "                }\n"
+           "                }\n"
+           "                if let strongSelf = self, !editingMessage, urls.count == 1, strongSelf.ilvOfferConversion(of: urls[0], sendAsFile: {\n"
+           "                    ilvSendFiles(urls)\n"
+           "                }) {\n"
+           "                    return\n"
+           "                }\n"
+           "                ilvSendFiles(urls)\n"
+           "            }), in: .window(.root))\n"
+           "        })\n"
+           "    }\n"
+           "\n"
+           "    func presentMediaPicker(")
+
+    # --- New Year mode --------------------------------------------------------------------------
+    # Snow: the chat effect views draw IlvChatEffect.shown (src/TelegramUI/IlvChatEffects.swift).
+    # The icon: branding/icons/08-new-year.png (alternate_icons), switched from the settings.
+    # The garland: a view over TabBarComponent's glass bar, along the top of the tabs.
+    d = "submodules/TelegramUI/Components/TabBarComponent/Sources/"
+    t.copy("garland-source", ROOT / "src/TabBarComponent/IlvGarland.swift", d + "IlvGarland.swift")
+    f = d + "TabBarComponent.swift"
+    t.edit("garland-property", f,
+           "        private let contextGestureContainerView: ContextControllerSourceView\n",
+           "        private let contextGestureContainerView: ContextControllerSourceView\n"
+           "        private let ilvGarland = IlvGarlandView()\n")
+    t.edit("garland-insert", f,
+           "            self.addSubview(self.backgroundContainer)\n",
+           "            self.addSubview(self.backgroundContainer)\n"
+           "            self.addSubview(self.ilvGarland)\n")
+    t.edit("garland-layout", f,
+           "            transition.setFrame(view: self.backgroundContainer, frame: CGRect(origin: CGPoint(), size: size))\n"
+           "            self.backgroundContainer.update(size: size, isDark: component.theme.overallDarkAppearance, transition: transition)\n",
+           "            transition.setFrame(view: self.backgroundContainer, frame: CGRect(origin: CGPoint(), size: size))\n"
+           "            self.backgroundContainer.update(size: size, isDark: component.theme.overallDarkAppearance, transition: transition)\n"
+           "            let ilvGarlandWidth: CGFloat = component.axis == .horizontal && search?.isActive != true ? tabsSize.width : 0.0\n"
+           "            self.ilvGarland.frame = CGRect(x: 0.0, y: 0.0, width: ilvGarlandWidth, height: 20.0)\n"
+           "            self.ilvGarland.update(width: ilvGarlandWidth, isDark: component.theme.overallDarkAppearance)\n")
+
+    # --- Streaks ----------------------------------------------------------------------------------
+    # The chat list row of a private chat with a person shows "🔥N" after the name (IlvStreaks in
+    # TelegramCore). A finished reading of a chat posts IlvStreaks.didChangeNotification, and the
+    # rows lay themselves out again, as they do for presence updates.
+    f = "submodules/ChatListUI/Sources/Node/ChatListItem.swift"
+    t.edit("streak-title", f,
+           "                        titleAttributedString = NSAttributedString(string: displayTitle, font: titleFont, textColor: textColor)\n"
+           "                    }\n"
+           "                case .group:\n",
+           "                        titleAttributedString = NSAttributedString(string: displayTitle, font: titleFont, textColor: textColor)\n"
+           "                        if case .chatList = item.chatListLocation, case let .user(user) = itemPeer.peer, user.botInfo == nil, user.id != item.context.account.peerId, !user.id.isTelegramNotifications, let ilvStreak = IlvStreaks.shown(postbox: item.context.account.postbox, peerId: user.id, title: displayTitle, topTimestamp: messages.last?.timestamp, topIncoming: messages.last?.flags.contains(.Incoming) ?? false) {\n"
+           "                            titleAttributedString = NSAttributedString(string: displayTitle + \" \" + ilvStreak, font: titleFont, textColor: textColor)\n"
+           "                        }\n"
+           "                    }\n"
+           "                case .group:\n")
+    t.edit("streak-observer-property", f,
+           "    var layoutParams: (ChatListItem, first: Bool, last: Bool, firstWithHeader: Bool, nextIsPinned: Bool, nextHasActiveRevealControls: Bool, ListViewItemLayoutParams, countersSize: CGFloat)?\n",
+           "    var layoutParams: (ChatListItem, first: Bool, last: Bool, firstWithHeader: Bool, nextIsPinned: Bool, nextHasActiveRevealControls: Bool, ListViewItemLayoutParams, countersSize: CGFloat)?\n"
+           "    private var ilvStreakObserver: NSObjectProtocol?\n")
+    t.edit("streak-observer", f,
+           "        self.peerPresenceManager = PeerPresenceStatusManager(update: { [weak self] in\n"
+           "            if let strongSelf = self, let layoutParams = strongSelf.layoutParams {\n"
+           "                let (_, apply) = strongSelf.asyncLayout()(layoutParams.0, layoutParams.6, layoutParams.1, layoutParams.2, layoutParams.3, layoutParams.4, layoutParams.5)\n"
+           "                let _ = apply(false, false)\n"
+           "            }\n"
+           "        })\n",
+           "        self.peerPresenceManager = PeerPresenceStatusManager(update: { [weak self] in\n"
+           "            if let strongSelf = self, let layoutParams = strongSelf.layoutParams {\n"
+           "                let (_, apply) = strongSelf.asyncLayout()(layoutParams.0, layoutParams.6, layoutParams.1, layoutParams.2, layoutParams.3, layoutParams.4, layoutParams.5)\n"
+           "                let _ = apply(false, false)\n"
+           "            }\n"
+           "        })\n"
+           "        self.ilvStreakObserver = NotificationCenter.default.addObserver(forName: IlvStreaks.didChangeNotification, object: nil, queue: .main, using: { [weak self] _ in\n"
+           "            if let strongSelf = self, let layoutParams = strongSelf.layoutParams {\n"
+           "                let (_, apply) = strongSelf.asyncLayout()(layoutParams.0, layoutParams.6, layoutParams.1, layoutParams.2, layoutParams.3, layoutParams.4, layoutParams.5)\n"
+           "                let _ = apply(false, false)\n"
+           "            }\n"
+           "        })\n")
+    t.edit("streak-observer-remove", f,
+           "    deinit {\n"
+           "        self.cachedDataDisposable.dispose()\n"
+           "    }\n",
+           "    deinit {\n"
+           "        self.cachedDataDisposable.dispose()\n"
+           "        if let ilvStreakObserver = self.ilvStreakObserver {\n"
+           "            NotificationCenter.default.removeObserver(ilvStreakObserver)\n"
+           "        }\n"
+           "    }\n")
+
+    # --- Call recording ---------------------------------------------------------------------------
+    # IlvCallRecorder (C++, above) in the call audio module: the playout and the microphone as sent
+    # are mixed into an AAC file. Each call audio device starts a recording when it is created
+    # (if enabled) and finishes it when it stops or goes away.
+    f = "submodules/TgVoipWebrtc/Sources/OngoingCallThreadLocalContext.mm"
+    t.edit("call-recorder", f,
+           "class WrappedAudioDeviceModuleIOS : public tgcalls::DefaultWrappedAudioDeviceModule, public webrtc::AudioTransport {\n",
+           CALL_RECORDER_CPP +
+           "class WrappedAudioDeviceModuleIOS : public tgcalls::DefaultWrappedAudioDeviceModule, public webrtc::AudioTransport {\n")
+    t.edit("call-recorder-mic", f,
+           "        if (const void *ilvSamples = _ilvVoiceChanger.process(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec)) {\n"
+           "            audioSamples = ilvSamples;\n"
+           "        }\n",
+           "        if (const void *ilvSamples = _ilvVoiceChanger.process(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec)) {\n"
+           "            audioSamples = ilvSamples;\n"
+           "        }\n"
+           "        if (const void *ilvBeep = IlvCallRecorder::shared().beep(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec)) {\n"
+           "            audioSamples = ilvBeep;\n"
+           "        }\n"
+           "        IlvCallRecorder::shared().pushMic(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec);\n",
+           count=2)
+    t.edit("call-recorder-playout", f,
+           "        return _mixer.needMorePlayData(nSamples, nBytesPerSample, nChannels, samplesPerSec, audioSamples, nSamplesOut, elapsed_time_ms, ntp_time_ms);\n",
+           "        int32_t ilvResult = _mixer.needMorePlayData(nSamples, nBytesPerSample, nChannels, samplesPerSec, audioSamples, nSamplesOut, elapsed_time_ms, ntp_time_ms);\n"
+           "        IlvCallRecorder::shared().pushPlayout(audioSamples, nSamplesOut, nBytesPerSample, nChannels, samplesPerSec);\n"
+           "        return ilvResult;\n")
+    t.edit("call-recorder-start", f,
+           "+ (void)ilvSetVoicePitchRatio:(float)ratio {\n",
+           "- (void)ilvStartRecordingToPath:(NSString * _Nonnull)path beep:(bool)beep {\n"
+           "    IlvCallRecorder::shared().start(std::string(path.UTF8String), beep, (uintptr_t)(__bridge void *)self);\n"
+           "}\n"
+           "\n"
+           "+ (void)ilvSetVoicePitchRatio:(float)ratio {\n")
+    t.edit("call-recorder-stop", f,
+           "- (void)stop {\n"
+           "    if (_isStopped) {\n"
+           "        return;\n"
+           "    }\n"
+           "    _isStopped = true;\n",
+           "- (void)stop {\n"
+           "    IlvCallRecorder::shared().stop((uintptr_t)(__bridge void *)self);\n"
+           "    if (_isStopped) {\n"
+           "        return;\n"
+           "    }\n"
+           "    _isStopped = true;\n")
+    t.edit("call-recorder-dealloc", f,
+           "- (void)dealloc {\n"
+           "    if (!_legacyBehavior && _isAudioSessionActive && !_isStopped) {\n",
+           "- (void)dealloc {\n"
+           "    IlvCallRecorder::shared().stop((uintptr_t)(__bridge void *)self);\n"
+           "    if (!_legacyBehavior && _isAudioSessionActive && !_isStopped) {\n")
+    t.edit("call-recorder-header", "submodules/TgVoipWebrtc/PublicHeaders/TgVoipWebrtc/OngoingCallThreadLocalContext.h",
+           "+ (void)ilvSetVoicePitchRatio:(float)ratio;\n",
+           "+ (void)ilvSetVoicePitchRatio:(float)ratio;\n"
+           "\n"
+           "/// ilvtg: records this device's call (everyone's voice) into an AAC file at `path` until the\n"
+           "/// device stops. `beep`: two short beeps tell the other side at the start.\n"
+           "- (void)ilvStartRecordingToPath:(NSString * _Nonnull)path beep:(bool)beep;\n")
+    f = "submodules/TelegramVoip/Sources/OngoingCallContext.swift"
+    t.edit("call-recorder-swift-start", f,
+           "        private init(impl: SharedCallAudioDevice) {\n"
+           "            self.impl = impl\n",
+           "        private init(impl: SharedCallAudioDevice) {\n"
+           "            self.impl = impl\n"
+           "            ilvStartCallRecording(impl)\n")
+    t.append("call-recorder-swift", f,
+             "\n"
+             "// ilvtg: call recording (Settings → ilvtg → Calls). Every call audio device records its call\n"
+             "// into IlvCallRecordings' folder while the option is on.\n"
+             "private func ilvStartCallRecording(_ device: SharedCallAudioDevice) {\n"
+             "    guard IlvPrivacy.isEnabled(.recordCalls), let url = IlvCallRecordings.newFileURL() else {\n"
+             "        return\n"
+             "    }\n"
+             "    device.ilvStartRecording(toPath: url.path, beep: IlvPrivacy.isEnabled(.recordCallsBeep))\n"
+             "}\n")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
@@ -2474,6 +2923,7 @@ def main():
     spy_features(t)
     release_1_1(t)
     release_1_2(t)
+    release_1_3(t)
     custom_icon(t)
     sideload_compat(t)
     branding(t, app)

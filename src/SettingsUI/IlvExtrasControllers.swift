@@ -1,5 +1,5 @@
-// ilvtg — screens for hidden chats, message templates and activity tracking, built on one simple
-// list: rows with a title and a label, an optional "add" row and a footer.
+// ilvtg — screens for hidden chats, message templates, activity tracking and call recordings,
+// built on one simple list: rows with a title and a label, an optional "add" row and a footer.
 // Copied into submodules/SettingsUI/Sources/Ilv/ by ci/prepare.py.
 
 import Foundation
@@ -12,6 +12,8 @@ import ItemListUI
 import PresentationDataUtils
 import AccountContext
 import LocalAuthentication
+import AVFoundation
+import AVKit
 
 struct IlvSimpleRow: Equatable {
     let id: String
@@ -410,6 +412,76 @@ private func ilvActivityController(context: AccountContext, peerId: EnginePeer.I
         Queue.mainQueue().after(0.3, {
             list.reload()
         })
+    })
+    return list.controller
+}
+
+// MARK: - Call recordings
+
+private func ilvRecordingTitle(_ url: URL) -> String {
+    let parser = DateFormatter()
+    parser.locale = Locale(identifier: "en_US_POSIX")
+    parser.dateFormat = "'call-'yyyy-MM-dd-HH-mm-ss"
+    guard let date = parser.date(from: url.deletingPathExtension().lastPathComponent) else {
+        return url.lastPathComponent
+    }
+    let formatter = DateFormatter()
+    formatter.dateStyle = .medium
+    formatter.timeStyle = .short
+    return formatter.string(from: date)
+}
+
+private func ilvRecordingLabel(_ url: URL) -> String {
+    let seconds = CMTimeGetSeconds(AVURLAsset(url: url).duration)
+    guard seconds.isFinite, seconds > 0.0 else {
+        return ""
+    }
+    let total = Int(seconds.rounded())
+    if total >= 3600 {
+        return String(format: "%d:%02d:%02d", total / 3600, (total / 60) % 60, total % 60)
+    }
+    return String(format: "%d:%02d", total / 60, total % 60)
+}
+
+func ilvCallRecordingsController(context: AccountContext) -> ViewController {
+    let strings = IlvStrings()
+    let list = IlvSimpleList(context: context, title: strings.t("Записи звонков", "Call recordings"), header: strings.t("ЗАПИСИ", "RECORDINGS"), footer: strings.t(
+        "Записи появляются здесь, когда включена «Запись звонков». Нажмите на запись, чтобы послушать, сохранить, отправить или удалить её. Записи хранятся только на этом телефоне.",
+        "Recordings appear here while Record calls is on. Tap one to listen, save, send or delete it. They are kept only on this phone."
+    ), addTitle: nil, rows: {
+        return Signal { subscriber in
+            Queue.concurrentDefaultQueue().async {
+                let rows = IlvCallRecordings.all().map { url in
+                    return IlvSimpleRow(id: url.lastPathComponent, title: ilvRecordingTitle(url), label: ilvRecordingLabel(url), selectable: true)
+                }
+                subscriber.putNext(rows)
+                subscriber.putCompletion()
+            }
+            return EmptyDisposable
+        }
+    }, select: { row, list in
+        guard let url = IlvCallRecordings.all().first(where: { $0.lastPathComponent == row.id }) else {
+            list.reload()
+            return
+        }
+        ilvActionSheet(context: context, title: row.title, actions: [
+            (strings.t("Послушать", "Listen"), .default, {
+                let _ = try? AVAudioSession.sharedInstance().setCategory(.playback)
+                let player = AVPlayer(url: url)
+                let controller = AVPlayerViewController()
+                controller.player = player
+                context.sharedContext.applicationBindings.presentNativeController(controller)
+                player.play()
+            }),
+            (strings.t("Сохранить или отправить", "Save or send"), .default, {
+                context.sharedContext.applicationBindings.presentNativeController(UIActivityViewController(activityItems: [url], applicationActivities: nil))
+            }),
+            (strings.t("Удалить", "Delete"), .destructive, {
+                let _ = try? FileManager.default.removeItem(at: url)
+                list.reload()
+            })
+        ])
+    }, add: { _ in
     })
     return list.controller
 }
