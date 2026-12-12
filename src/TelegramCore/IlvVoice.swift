@@ -41,6 +41,21 @@ public enum IlvVoicePreset: Int, CaseIterable {
     }
 }
 
+extension IlvVoicePreset {
+    private static let callKey = "ilvtg.voice.callPreset"
+
+    /// The voice in calls (private, group and video calls). The microphone is shifted live by
+    /// the call audio device (SharedCallAudioDevice, edits "call-voice-*").
+    public static var call: IlvVoicePreset {
+        get {
+            return IlvVoicePreset(rawValue: IlvStore.shared.integer(forKey: callKey)) ?? .off
+        }
+        set {
+            IlvStore.shared.set(newValue == .off ? nil : newValue.rawValue, forKey: callKey)
+        }
+    }
+}
+
 public final class IlvVoiceChanger {
     private let ratio: Float
     private let window: Int

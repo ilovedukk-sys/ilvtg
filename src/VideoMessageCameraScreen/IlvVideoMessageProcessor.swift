@@ -1,8 +1,9 @@
-// ilvtg — post-processing of recorded video messages: pixelates faces and changes the voice.
-// Copied into submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/ by
-// ci/prepare.py. Every finished recording segment passes through ilvProcessVideoMessageResult
-// before the screen sees it (edit "video-message-process"); live upload of the unprocessed file
-// is disabled while either feature is on (edit "video-message-no-live-upload").
+// ilvtg — post-processing of recorded video messages: effects (background, filter, beauty),
+// pixelated faces and a changed voice. Copied into
+// submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/ by ci/prepare.py. Every
+// finished recording segment passes through ilvProcessVideoMessageResult before the screen sees
+// it (edit "video-message-process"); live upload of the unprocessed file is disabled while any
+// of this is on (edit "video-message-no-live-upload").
 
 import Foundation
 import UIKit
@@ -13,7 +14,27 @@ import SwiftSignalKit
 import TelegramCore
 
 var ilvVideoMessageProcessingEnabled: Bool {
-    return IlvPrivacy.isEnabled(.blurFacesInVideoMessages) || IlvVoicePreset.current.pitchRatio != nil
+    return IlvPrivacy.isEnabled(.blurFacesInVideoMessages) || IlvVoicePreset.current.pitchRatio != nil || IlvVideoEffects.isAnyEnabled
+}
+
+/// What happens to the picture, read once per recording segment.
+private struct IlvVideoEffectsConfig {
+    let blurFaces: Bool
+    let background: IlvVideoBackground
+    let filter: IlvVideoFilter
+    let beauty: Bool
+
+    static func current() -> IlvVideoEffectsConfig {
+        return IlvVideoEffectsConfig(blurFaces: IlvPrivacy.isEnabled(.blurFacesInVideoMessages), background: IlvVideoEffects.background, filter: IlvVideoEffects.filter, beauty: IlvVideoEffects.beauty)
+    }
+
+    var processesVideo: Bool {
+        return self.blurFaces || self.background != .off || self.filter != .off || self.beauty
+    }
+
+    var needsFaces: Bool {
+        return self.blurFaces || self.beauty
+    }
 }
 
 private final class IlvFaceTracker {
@@ -91,13 +112,217 @@ private func ilvBlurFaces(_ image: CIImage, faces: [CGRect]) -> CIImage {
     return result.cropped(to: extent)
 }
 
+/// The person in each frame, for background replacement. One request through a sequence
+/// handler, as Apple recommends for video: the mask stays steady from frame to frame.
+private final class IlvPersonSegmenter {
+    private let request: VNGeneratePersonSegmentationRequest
+    private let handler = VNSequenceRequestHandler()
+    private var lastMask: CIImage?
+
+    init() {
+        self.request = VNGeneratePersonSegmentationRequest()
+        self.request.qualityLevel = .balanced
+        self.request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+    }
+
+    /// A grayscale mask the size of `image` (white is the person), or nil before any mask exists.
+    func mask(for image: CIImage) -> CIImage? {
+        let extent = image.extent
+        if extent.isInfinite || extent.isEmpty || extent.width < 16.0 || extent.height < 16.0 {
+            return self.lastMask
+        }
+        do {
+            try self.handler.perform([self.request], on: image)
+        } catch {
+            return self.lastMask
+        }
+        guard let pixelBuffer = self.request.results?.first?.pixelBuffer else {
+            return self.lastMask
+        }
+        let mask = CIImage(cvPixelBuffer: pixelBuffer)
+        let maskExtent = mask.extent
+        if maskExtent.isEmpty {
+            return self.lastMask
+        }
+        let scaled = mask
+            .transformed(by: CGAffineTransform(scaleX: extent.width / maskExtent.width, y: extent.height / maskExtent.height))
+            .transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
+        self.lastMask = scaled
+        return scaled
+    }
+}
+
+private func ilvBackdrop(_ image: CIImage, background: IlvVideoBackground) -> CIImage {
+    let extent = image.extent
+    let size = max(extent.width, extent.height)
+    switch background {
+    case .off:
+        return image
+    case .blur:
+        return image.clampedToExtent().applyingGaussianBlur(sigma: size / 45.0).cropped(to: extent)
+    case .strongBlur:
+        return image.clampedToExtent().applyingGaussianBlur(sigma: size / 16.0).cropped(to: extent)
+    case .black:
+        return CIImage(color: CIColor(red: 0.04, green: 0.04, blue: 0.05)).cropped(to: extent)
+    case .white:
+        return CIImage(color: CIColor(red: 0.96, green: 0.96, blue: 0.97)).cropped(to: extent)
+    case .gradient:
+        // Cherry to violet, like the default ilvtg accent.
+        let gradient = CIFilter(name: "CILinearGradient", parameters: [
+            "inputPoint0": CIVector(x: extent.minX, y: extent.maxY),
+            "inputPoint1": CIVector(x: extent.maxX, y: extent.minY),
+            "inputColor0": CIColor(red: 0.62, green: 0.06, blue: 0.24),
+            "inputColor1": CIColor(red: 0.24, green: 0.12, blue: 0.55)
+        ])?.outputImage
+        return (gradient ?? CIImage(color: CIColor(red: 0.4, green: 0.08, blue: 0.3))).cropped(to: extent)
+    }
+}
+
+/// The person over the new background. Without a mask yet the whole frame gets the background:
+/// the room must not show when the user asked to hide it.
+private func ilvReplaceBackground(_ image: CIImage, mask: CIImage?, background: IlvVideoBackground) -> CIImage {
+    if background == .off {
+        return image
+    }
+    let extent = image.extent
+    let backdrop = ilvBackdrop(image, background: background)
+    guard let mask = mask else {
+        return backdrop
+    }
+    // A slightly soft edge keeps hair from flickering between person and background.
+    let softMask = mask.clampedToExtent().applyingGaussianBlur(sigma: max(1.0, max(extent.width, extent.height) / 300.0)).cropped(to: extent)
+    return image.applyingFilter("CIBlendWithMask", parameters: [
+        kCIInputBackgroundImageKey: backdrop,
+        kCIInputMaskImageKey: softMask
+    ]).cropped(to: extent)
+}
+
+private func ilvApplyFilter(_ image: CIImage, filter: IlvVideoFilter) -> CIImage {
+    let extent = image.extent
+    let size = max(extent.width, extent.height)
+    let result: CIImage
+    switch filter {
+    case .off:
+        return image
+    case .noir:
+        result = image.applyingFilter("CIPhotoEffectNoir")
+    case .film:
+        result = image.applyingFilter("CIPhotoEffectInstant").applyingFilter("CIVignette", parameters: [
+            kCIInputIntensityKey: 0.9,
+            kCIInputRadiusKey: 1.6
+        ])
+    case .sepia:
+        result = image.applyingFilter("CISepiaTone", parameters: [kCIInputIntensityKey: 0.85])
+    case .vivid:
+        let saturated = image.applyingFilter("CIColorControls", parameters: [
+            kCIInputSaturationKey: 2.0,
+            kCIInputContrastKey: 1.25,
+            kCIInputBrightnessKey: 0.02
+        ])
+        result = saturated.clampedToExtent().applyingFilter("CIBloom", parameters: [
+            kCIInputRadiusKey: size / 30.0,
+            kCIInputIntensityKey: 0.9
+        ])
+    case .cold:
+        result = image.applyingFilter("CIPhotoEffectProcess")
+    case .warm:
+        result = image.applyingFilter("CIPhotoEffectTransfer")
+    case .comic:
+        result = image.clampedToExtent().applyingFilter("CIComicEffect")
+    }
+    return result.cropped(to: extent)
+}
+
+/// Softer skin on the faces and a slightly brighter picture with lifted shadows.
+private func ilvBeautify(_ image: CIImage, faces: [CGRect]) -> CIImage {
+    let extent = image.extent
+    var result = image
+    if !faces.isEmpty {
+        var mask = CIImage(color: CIColor(red: 0.0, green: 0.0, blue: 0.0)).cropped(to: extent)
+        var largestFace: CGFloat = 0.0
+        for face in faces {
+            let rect = CGRect(x: extent.minX + face.minX * extent.width, y: extent.minY + face.minY * extent.height, width: face.width * extent.width, height: face.height * extent.height)
+            if rect.isNull || rect.isEmpty {
+                continue
+            }
+            largestFace = max(largestFace, max(rect.width, rect.height))
+            let radius = max(rect.width, rect.height) * 0.6
+            guard let spot = CIFilter(name: "CIRadialGradient", parameters: [
+                "inputCenter": CIVector(x: rect.midX, y: rect.midY),
+                "inputRadius0": radius * 0.5,
+                "inputRadius1": radius,
+                "inputColor0": CIColor(red: 0.5, green: 0.5, blue: 0.5),
+                "inputColor1": CIColor(red: 0.0, green: 0.0, blue: 0.0)
+            ])?.outputImage else {
+                continue
+            }
+            mask = spot.cropped(to: extent).applyingFilter("CIMaximumCompositing", parameters: [kCIInputBackgroundImageKey: mask])
+        }
+        if largestFace > 0.0 {
+            let smooth = image.clampedToExtent().applyingGaussianBlur(sigma: max(1.5, largestFace / 70.0)).cropped(to: extent)
+            result = smooth.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: image,
+                kCIInputMaskImageKey: mask
+            ])
+        }
+    }
+    result = result.applyingFilter("CIHighlightShadowAdjust", parameters: [
+        "inputShadowAmount": 0.35,
+        "inputHighlightAmount": 1.0
+    ])
+    result = result.applyingFilter("CIColorControls", parameters: [
+        kCIInputBrightnessKey: 0.03,
+        kCIInputSaturationKey: 1.08,
+        kCIInputContrastKey: 1.0
+    ])
+    return result.cropped(to: extent)
+}
+
+/// Applies the enabled effects to upright frames. Faces are pixelated last, so no other effect
+/// can uncover them.
+private final class IlvFrameProcessor {
+    private let config: IlvVideoEffectsConfig
+    private let faceTracker = IlvFaceTracker()
+    private let segmenter: IlvPersonSegmenter?
+
+    init(config: IlvVideoEffectsConfig) {
+        self.config = config
+        self.segmenter = config.background != .off ? IlvPersonSegmenter() : nil
+    }
+
+    /// `coverWithoutFaces`: pixelate the whole frame when face blurring is on but no face is
+    /// found (for the thumbnail, a single frame without a history of detections).
+    func process(_ upright: CIImage, coverWithoutFaces: Bool = false) -> CIImage {
+        let faces = self.config.needsFaces ? self.faceTracker.faces(in: upright) : []
+        var image = upright
+        if self.config.beauty {
+            image = ilvBeautify(image, faces: faces)
+        }
+        if let segmenter = self.segmenter {
+            image = ilvReplaceBackground(image, mask: segmenter.mask(for: upright), background: self.config.background)
+        }
+        if self.config.filter != .off {
+            image = ilvApplyFilter(image, filter: self.config.filter)
+        }
+        if self.config.blurFaces {
+            if faces.isEmpty && coverWithoutFaces {
+                image = ilvBlurFaces(image, faces: [CGRect(x: 0.0, y: 0.0, width: 1.0, height: 1.0)])
+            } else {
+                image = ilvBlurFaces(image, faces: faces)
+            }
+        }
+        return image.cropped(to: upright.extent)
+    }
+}
+
 private enum IlvVideoProcessingError: Error {
     case failed
 }
 
-/// Re-encodes `input` into `output`: H.264 video with faces pixelated (if enabled) and AAC audio
-/// with the voice changed (if enabled). Synchronous; call it off the main thread.
-private func ilvProcessVideoFile(input: URL, output: URL, blurFaces: Bool, pitchRatio: Float?) throws {
+/// Re-encodes `input` into `output`: H.264 video with the enabled effects and faces pixelated (if
+/// enabled), and AAC audio with the voice changed (if enabled). Synchronous; call it off the main
+/// thread.
+private func ilvProcessVideoFile(input: URL, output: URL, effects: IlvVideoEffectsConfig, pitchRatio: Float?) throws {
     let asset = AVURLAsset(url: input)
     guard let videoTrack = asset.tracks(withMediaType: .video).first else {
         throw IlvVideoProcessingError.failed
@@ -175,7 +400,7 @@ private func ilvProcessVideoFile(input: URL, output: URL, blurFaces: Bool, pitch
     }
 
     let ciContext = CIContext(options: [.cacheIntermediates: false])
-    let faceTracker = IlvFaceTracker()
+    let frameProcessor = effects.processesVideo ? IlvFrameProcessor(config: effects) : nil
     let (orientation, inverseOrientation) = ilvOrientation(for: videoTrack.preferredTransform)
     var voiceChangers: [IlvVoiceChanger] = []
     if let pitchRatio = pitchRatio, audioInput != nil {
@@ -210,7 +435,7 @@ private func ilvProcessVideoFile(input: URL, output: URL, blurFaces: Bool, pitch
             if let sampleBuffer = videoOutput.copyNextSampleBuffer() {
                 let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
                 if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
-                    if blurFaces {
+                    if let frameProcessor = frameProcessor {
                         // The original frame must never be written in its place.
                         guard let pool = adaptor.pixelBufferPool else {
                             failed = true
@@ -221,8 +446,7 @@ private func ilvProcessVideoFile(input: URL, output: URL, blurFaces: Bool, pitch
                         if let outputBuffer = outputBuffer {
                             let source = CIImage(cvPixelBuffer: pixelBuffer)
                             let upright = source.oriented(orientation)
-                            let faces = faceTracker.faces(in: upright)
-                            let processed = ilvBlurFaces(upright, faces: faces).oriented(inverseOrientation)
+                            let processed = frameProcessor.process(upright).oriented(inverseOrientation)
                             ciContext.render(processed, to: outputBuffer, bounds: CGRect(x: 0.0, y: 0.0, width: CGFloat(CVPixelBufferGetWidth(outputBuffer)), height: CGFloat(CVPixelBufferGetHeight(outputBuffer))), colorSpace: CGColorSpaceCreateDeviceRGB())
                             if !adaptor.append(outputBuffer, withPresentationTime: time) {
                                 videoDone = true
@@ -294,7 +518,7 @@ func ilvProcessVideoMessageResult(_ result: VideoMessageCameraScreen.CaptureResu
         completion(result)
         return
     }
-    let blurFaces = IlvPrivacy.isEnabled(.blurFacesInVideoMessages)
+    let effects = IlvVideoEffectsConfig.current()
     let pitchRatio = IlvVoicePreset.current.pitchRatio
 
     Queue.concurrentDefaultQueue().async {
@@ -302,8 +526,8 @@ func ilvProcessVideoMessageResult(_ result: VideoMessageCameraScreen.CaptureResu
         let output = input.deletingLastPathComponent().appendingPathComponent("ilvtg-\(Int64.random(in: 1 ... Int64.max)).mp4")
         var processed: VideoMessageCameraScreen.CaptureResult?
         do {
-            try ilvProcessVideoFile(input: input, output: output, blurFaces: blurFaces, pitchRatio: pitchRatio)
-            processed = .video(VideoMessageCameraScreen.CaptureResult.Video(videoPath: output.path, dimensions: video.dimensions, duration: video.duration, thumbnail: ilvProcessedThumbnail(video.thumbnail, blurFaces: blurFaces)))
+            try ilvProcessVideoFile(input: input, output: output, effects: effects, pitchRatio: pitchRatio)
+            processed = .video(VideoMessageCameraScreen.CaptureResult.Video(videoPath: output.path, dimensions: video.dimensions, duration: video.duration, thumbnail: ilvProcessedThumbnail(video.thumbnail, effects: effects)))
             // The unprocessed recording must not end up anywhere else.
             let _ = try? FileManager.default.removeItem(at: input)
         } catch {
@@ -316,14 +540,13 @@ func ilvProcessVideoMessageResult(_ result: VideoMessageCameraScreen.CaptureResu
     }
 }
 
-private func ilvProcessedThumbnail(_ image: UIImage, blurFaces: Bool) -> UIImage {
-    guard blurFaces, let cgImage = image.cgImage else {
+private func ilvProcessedThumbnail(_ image: UIImage, effects: IlvVideoEffectsConfig) -> UIImage {
+    guard effects.processesVideo, let cgImage = image.cgImage else {
         return image
     }
     let source = CIImage(cgImage: cgImage)
-    let faces = IlvFaceTracker().faces(in: source)
     // Without a detected face, the thumbnail (also used as the preview) is pixelated as a whole.
-    let processed = faces.isEmpty ? ilvBlurFaces(source, faces: [CGRect(x: 0.0, y: 0.0, width: 1.0, height: 1.0)]) : ilvBlurFaces(source, faces: faces)
+    let processed = IlvFrameProcessor(config: effects).process(source, coverWithoutFaces: true)
     let context = CIContext(options: nil)
     guard let output = context.createCGImage(processed, from: source.extent) else {
         return image

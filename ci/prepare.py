@@ -171,7 +171,7 @@ def ghost(t: Tree, name: str, relpath: str, method: str, feature: str, peer: str
 
 
 def privacy_layer(t: Tree):
-    for name in ["IlvStore", "IlvPrivacy", "IlvVoice", "IlvChatExport", "IlvAyuFeatures", "IlvTools", "IlvSpy", "IlvPalette"]:
+    for name in ["IlvStore", "IlvPrivacy", "IlvVoice", "IlvEffects", "IlvChatExport", "IlvAyuFeatures", "IlvTools", "IlvSpy", "IlvPalette"]:
         t.copy("core-" + name, ROOT / f"src/TelegramCore/{name}.swift", CORE + f"Ilv/{name}.swift")
 
     # Single choke point for telemetry and sponsored content: both request entry points of
@@ -2213,6 +2213,186 @@ def release_1_1(t: Tree):
            "    }\n")
 
 
+# The voice changer of calls: the same pitch shifter as voice messages (IlvVoiceChanger), in C++
+# for the audio thread. Inserted into OngoingCallThreadLocalContext.mm before the shared device.
+CALL_VOICE_CPP = """\
+// ilvtg: voice changer for calls. Private, group and video calls all record through the shared
+// call audio device below, so the microphone is pitch-shifted there: after the voice-processing
+// unit's echo cancellation, before WebRTC encodes it. The ratio comes from Swift
+// (+[SharedCallAudioDevice ilvSetVoicePitchRatio:]); 1 is the real voice. Two read taps sweep a
+// ~40 ms delay line at a rate set by the ratio, crossfaded with sin² windows: the pitch moves,
+// the tempo stays. No allocations on the audio thread except when the ratio or rate changes.
+static std::atomic<float> ilvCallVoicePitchRatio{1.0f};
+
+class IlvCallVoiceChanger {
+public:
+    // A processed copy of interleaved 16-bit PCM (channel 0 shifted, copied to the others), or
+    // nullptr to deliver the input as it is.
+    const void *process(const void *audioSamples, size_t frames, size_t bytesPerFrame, size_t channels, uint32_t sampleRate) {
+        float ratio = ilvCallVoicePitchRatio.load(std::memory_order_relaxed);
+        if (ratio == 1.0f || audioSamples == nullptr || frames == 0 || channels == 0 || bytesPerFrame != channels * sizeof(int16_t) || sampleRate < 8000 || sampleRate > 192000) {
+            _ratio = 1.0f;
+            return nullptr;
+        }
+        size_t window = std::max<size_t>(256, (size_t)(sampleRate * 0.04));
+        if (ratio != _ratio || window != _window) {
+            _ratio = ratio;
+            _window = window;
+            _delay.assign(window + 4, 0.0f);
+            _writeIndex = 0;
+            _phase = 0.0f;
+        }
+        size_t total = frames * channels;
+        if (_output.size() < total) {
+            _output.resize(total);
+        }
+        const int16_t *input = (const int16_t *)audioSamples;
+        for (size_t frame = 0; frame < frames; frame++) {
+            float value = processSample((float)input[frame * channels]);
+            value = std::max(-32768.0f, std::min(32767.0f, std::round(value)));
+            int16_t sample = (int16_t)value;
+            for (size_t channel = 0; channel < channels; channel++) {
+                _output[frame * channels + channel] = sample;
+            }
+        }
+        return _output.data();
+    }
+
+private:
+    float read(float delay) const {
+        float capacity = (float)_delay.size();
+        float position = (float)_writeIndex - delay;
+        while (position < 0.0f) {
+            position += capacity;
+        }
+        size_t index0 = ((size_t)position) % _delay.size();
+        size_t index1 = (index0 + 1) % _delay.size();
+        float fraction = position - std::floor(position);
+        return _delay[index0] * (1.0f - fraction) + _delay[index1] * fraction;
+    }
+
+    float processSample(float input) {
+        _delay[_writeIndex] = input;
+        float window = (float)_window;
+        _phase += (1.0f - _ratio) / window;
+        if (_phase >= 1.0f) {
+            _phase -= 1.0f;
+        } else if (_phase < 0.0f) {
+            _phase += 1.0f;
+        }
+        float phase2 = _phase + 0.5f;
+        if (phase2 >= 1.0f) {
+            phase2 -= 1.0f;
+        }
+        float gain1 = std::sin((float)M_PI * _phase);
+        float gain2 = std::sin((float)M_PI * phase2);
+        float output = read(_phase * window) * gain1 * gain1 + read(phase2 * window) * gain2 * gain2;
+        _writeIndex++;
+        if (_writeIndex >= _delay.size()) {
+            _writeIndex = 0;
+        }
+        return output;
+    }
+
+    float _ratio = 1.0f;
+    size_t _window = 0;
+    std::vector<float> _delay;
+    std::vector<int16_t> _output;
+    size_t _writeIndex = 0;
+    float _phase = 0.0f;
+};
+
+"""
+
+
+def release_1_2(t: Tree):
+    # App font: Font.swift's helpers return the font chosen in ilvtg settings (IlvFont), except
+    # where a specific design or width is asked for and the monospace helpers used for code.
+    t.copy("app-font-source", ROOT / "src/Display/IlvFont.swift", "submodules/Display/Source/IlvFont.swift")
+    f = "submodules/Display/Source/Font.swift"
+    t.edit("app-font-with", f,
+           "        if let cachedFont = self.cache.get(key) {\n"
+           "            return cachedFont\n"
+           "        }\n",
+           "        if let cachedFont = self.cache.get(key) {\n"
+           "            return cachedFont\n"
+           "        }\n"
+           "        if design == .regular, width == .standard, let font = IlvFont.font(size: size, weight: weight.weight, italic: traits.contains(.italic), monospacedDigits: traits.contains(.monospacedNumbers)) {\n"
+           "            self.cache.set(font, key: key)\n"
+           "            return font\n"
+           "        }\n")
+    for name, weight, italic in [("regular", ".regular", "false"), ("medium", ".medium", "false"),
+                                 ("semibold", ".semibold", "false"), ("bold", ".bold", "false"),
+                                 ("light", ".light", "false"), ("semiboldItalic", ".semibold", "true"),
+                                 ("mediumItalic", ".medium", "true"), ("italic", ".regular", "true")]:
+        signature = f"    public static func {name}(_ size: CGFloat) -> UIFont {{\n"
+        t.edit(f"app-font-{name}", f, signature,
+               signature +
+               f"        if let font = IlvFont.font(size: size, weight: {weight}, italic: {italic}) {{\n"
+               "            return font\n"
+               "        }\n")
+
+    # Voice changer in calls: the shared call audio device shifts the microphone before handing
+    # it to the calls. Swift sets the ratio when a device is created and whenever ilvtg settings
+    # change, so a change applies mid-call too.
+    f = "submodules/TgVoipWebrtc/Sources/OngoingCallThreadLocalContext.mm"
+    t.edit("call-voice-changer", f,
+           "class WrappedAudioDeviceModuleIOS : public tgcalls::DefaultWrappedAudioDeviceModule, public webrtc::AudioTransport {\n",
+           "#include <algorithm>\n#include <cmath>\n#include <vector>\n\n" + CALL_VOICE_CPP +
+           "class WrappedAudioDeviceModuleIOS : public tgcalls::DefaultWrappedAudioDeviceModule, public webrtc::AudioTransport {\n")
+    t.edit("call-voice-process", f,
+           "        _mixer.forEachTransport([&](webrtc::AudioTransport *transport) {\n"
+           "            transport->RecordedDataIsAvailable(\n",
+           "        if (const void *ilvSamples = _ilvVoiceChanger.process(audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec)) {\n"
+           "            audioSamples = ilvSamples;\n"
+           "        }\n"
+           "        _mixer.forEachTransport([&](webrtc::AudioTransport *transport) {\n"
+           "            transport->RecordedDataIsAvailable(\n",
+           count=2)
+    t.edit("call-voice-state", f,
+           "    bool _isStarted = false;\n"
+           "    tgcalls_ios::SharedAudioDeviceMixer _mixer;\n"
+           "};\n",
+           "    bool _isStarted = false;\n"
+           "    tgcalls_ios::SharedAudioDeviceMixer _mixer;\n"
+           "    IlvCallVoiceChanger _ilvVoiceChanger;\n"
+           "};\n")
+    t.edit("call-voice-setter", f,
+           "+ (void)setReducesOtherAudioDucking:(bool)reduces {\n"
+           "    webrtc::tgcalls_ios_adm::SetReducesOtherAudioDucking(reduces);\n"
+           "}\n",
+           "+ (void)setReducesOtherAudioDucking:(bool)reduces {\n"
+           "    webrtc::tgcalls_ios_adm::SetReducesOtherAudioDucking(reduces);\n"
+           "}\n"
+           "\n"
+           "+ (void)ilvSetVoicePitchRatio:(float)ratio {\n"
+           "    ilvCallVoicePitchRatio.store((ratio > 0.25f && ratio < 4.0f) ? ratio : 1.0f, std::memory_order_relaxed);\n"
+           "}\n")
+    t.edit("call-voice-header", "submodules/TgVoipWebrtc/PublicHeaders/TgVoipWebrtc/OngoingCallThreadLocalContext.h",
+           "+ (void)setReducesOtherAudioDucking:(bool)reduces;\n",
+           "+ (void)setReducesOtherAudioDucking:(bool)reduces;\n"
+           "\n"
+           "/// ilvtg: the pitch of the microphone in calls (1 is the real voice). Applies at once, mid-call too.\n"
+           "+ (void)ilvSetVoicePitchRatio:(float)ratio;\n")
+    f = "submodules/TelegramVoip/Sources/OngoingCallContext.swift"
+    t.edit("call-voice-apply", f,
+           "        public static func create(enableSystemMute: Bool, enableMicrophone: Bool) -> AudioDevice? {\n",
+           "        public static func create(enableSystemMute: Bool, enableMicrophone: Bool) -> AudioDevice? {\n"
+           "            ilvUpdateCallVoice()\n")
+    t.append("call-voice-swift", f,
+             "\n"
+             "// ilvtg: the voice in calls (Settings → ilvtg → Voice & Video Messages). Set before each call\n"
+             "// audio device is created and again whenever ilvtg settings change.\n"
+             "private let ilvCallVoiceObserver: NSObjectProtocol = NotificationCenter.default.addObserver(forName: Notification.Name(\"ilvtg.settingsChanged\"), object: nil, queue: nil, using: { _ in\n"
+             "    SharedCallAudioDevice.ilvSetVoicePitchRatio(IlvVoicePreset.call.pitchRatio ?? 1.0)\n"
+             "})\n"
+             "\n"
+             "func ilvUpdateCallVoice() {\n"
+             "    let _ = ilvCallVoiceObserver\n"
+             "    SharedCallAudioDevice.ilvSetVoicePitchRatio(IlvVoicePreset.call.pitchRatio ?? 1.0)\n"
+             "}\n")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
@@ -2256,6 +2436,7 @@ def main():
     more_features(t)
     spy_features(t)
     release_1_1(t)
+    release_1_2(t)
     custom_icon(t)
     sideload_compat(t)
     branding(t, app)

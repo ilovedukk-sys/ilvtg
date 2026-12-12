@@ -53,8 +53,8 @@ public struct IlvStrings {
     var voiceHeader: String { return t("ИЗМЕНЕНИЕ ГОЛОСА", "VOICE CHANGER") }
     var mediaFooter: String {
         return t(
-            "Голос меняется при записи голосовых сообщений и кружков. Лица в кружках замазываются перед отправкой, обработка занимает несколько секунд; пока включена хотя бы одна из этих функций, кружок загружается только после окончания записи. «Кружки с задней камеры»: запись начинается с основной камеры, переключиться на фронтальную можно как обычно.",
-            "The voice is changed while recording voice and video messages. Faces in video messages are pixelated before sending, which takes a few seconds; while either feature is on, a video message is uploaded only after recording ends. \"Video messages from the rear camera\": recording starts with the main camera; switch to the front one as usual."
+            "Голос меняется при записи голосовых сообщений и кружков. Лица в кружках замазываются перед отправкой, обработка занимает несколько секунд; пока включено изменение голоса, замазывание лиц или эффекты кружков, кружок загружается только после окончания записи. «Кружки с задней камеры»: запись начинается с основной камеры, переключиться на фронтальную можно как обычно.",
+            "The voice is changed while recording voice and video messages. Faces in video messages are pixelated before sending, which takes a few seconds; while the voice changer, face blur or video message effects are on, a video message is uploaded only after recording ends. \"Video messages from the rear camera\": recording starts with the main camera; switch to the front one as usual."
         )
     }
     var toolsHeader: String { return t("ИНСТРУМЕНТЫ", "TOOLS") }
@@ -180,6 +180,91 @@ public struct IlvStrings {
             return t("Обычно", "Normal")
         case .fast:
             return t("Быстро", "Fast")
+        }
+    }
+    var callVoiceHeader: String { return t("ГОЛОС В ЗВОНКАХ", "VOICE IN CALLS") }
+    var callVoiceFooter: String {
+        return t(
+            "Голос меняется прямо во время разговора: в личных, групповых и видеозвонках. Собеседник слышит только изменённый голос. Выбор можно поменять и во время звонка — он применится сразу.",
+            "The voice changes live during the call: in private, group and video calls. The other side hears only the changed voice. You can change the choice during a call too; it applies at once."
+        )
+    }
+    var videoBackgroundHeader: String { return t("ФОН В КРУЖКАХ", "VIDEO MESSAGE BACKGROUND") }
+    var videoFilterHeader: String { return t("ФИЛЬТР КРУЖКОВ", "VIDEO MESSAGE FILTER") }
+    var videoBeautyHeader: String { return t("КРАСОТА", "BEAUTY") }
+    var videoBeauty: String { return t("Сглаживание кожи", "Smooth skin") }
+    var videoEffectsFooter: String {
+        return t(
+            "Фон, фильтр и сглаживание накладываются на кружок после записи, на самом телефоне, — во время записи камера показывает обычную картинку, а в превью перед отправкой и у получателя виден результат. Человек отделяется от фона средствами iOS. Если фон не удалось распознать, заменяется весь кадр, чтобы комната не попала в кружок. Обработка занимает несколько секунд.",
+            "The background, filter and smoothing are applied to a video message after recording, on the phone itself: the camera shows the usual picture while recording, and the preview before sending and the recipient show the result. iOS separates the person from the background. If it cannot, the whole frame is replaced so the room never shows. Processing takes a few seconds."
+        )
+    }
+    var appFontHeader: String { return t("ШРИФТ ПРИЛОЖЕНИЯ", "APP FONT") }
+    var appFontFooter: String {
+        return t(
+            "Шрифт меняется во всём приложении: чаты, сообщения, списки, настройки. Код в сообщениях остаётся моноширинным. Все шрифты встроены в iOS и поддерживают кириллицу. Новый шрифт применяется после перезапуска приложения.",
+            "The font changes across the app: chats, messages, lists, settings. Code in messages stays monospaced. All fonts are built into iOS and support Cyrillic. A new font applies after restarting the app."
+        )
+    }
+    var appFontRestart: String { return t("Шрифт сменится после перезапуска приложения", "The font changes after restarting the app") }
+    func label(_ background: IlvVideoBackground) -> String {
+        switch background {
+        case .off:
+            return t("Без изменений", "Off")
+        case .blur:
+            return t("Размыть", "Blur")
+        case .strongBlur:
+            return t("Сильно размыть", "Strong blur")
+        case .black:
+            return t("Чёрный фон", "Black")
+        case .white:
+            return t("Белый фон", "White")
+        case .gradient:
+            return t("Вишнёвый градиент", "Cherry gradient")
+        }
+    }
+    func label(_ filter: IlvVideoFilter) -> String {
+        switch filter {
+        case .off:
+            return t("Без фильтра", "None")
+        case .noir:
+            return t("Чёрно-белый", "Black & white")
+        case .film:
+            return t("Плёнка", "Film")
+        case .sepia:
+            return t("Сепия", "Sepia")
+        case .vivid:
+            return t("Неон", "Neon")
+        case .cold:
+            return t("Холодный", "Cool")
+        case .warm:
+            return t("Тёплый", "Warm")
+        case .comic:
+            return t("Комикс", "Comic")
+        }
+    }
+    func label(_ font: IlvAppFont) -> String {
+        switch font {
+        case .system:
+            return t("Системный (SF Pro)", "System (SF Pro)")
+        case .rounded:
+            return t("Округлый (SF Rounded)", "Rounded (SF Rounded)")
+        case .serif:
+            return t("С засечками (New York)", "Serif (New York)")
+        case .mono:
+            return t("Моноширинный (SF Mono)", "Monospaced (SF Mono)")
+        case .helveticaNeue:
+            return "Helvetica Neue"
+        case .georgia:
+            return "Georgia"
+        case .timesNewRoman:
+            return "Times New Roman"
+        case .courierNew:
+            return "Courier New"
+        case .verdana:
+            return "Verdana"
+        case .trebuchet:
+            return "Trebuchet MS"
         }
     }
     func label(_ effect: IlvChatEffect) -> String {
@@ -628,6 +713,8 @@ private extension IlvStrings {
             return t("Свои цвета", "Own Colors")
         case .interface:
             return t("Интерфейс", "Interface")
+        case .font:
+            return t("Шрифт", "Font")
         case .bubbles:
             return t("Прозрачность сообщений", "Message Transparency")
         case .effects:
@@ -671,17 +758,19 @@ private extension IlvStrings {
         case .stories:
             return t("Скрыть, скачивать", "Hide, download")
         case .voice:
-            return t("Смена голоса, размытие лиц", "Voice changer, face blur")
+            return t("Голос, звонки, фон и фильтры", "Voice, calls, background, filters")
         case .passcode:
             return t("Пароль, который стирает всё", "A passcode that erases everything")
         case .lockedChats:
             return t("Face ID на отдельные чаты", "Face ID for single chats")
         case .calls:
-            return t("Подтверждение звонка", "Call confirmation")
+            return t("Подтверждение, голос в звонках", "Confirmation, voice in calls")
         case .colors:
             return t("Палитры, сообщения, фон", "Palettes, messages, background")
         case .interface:
             return t("Старый дизайн, стример, ID", "Classic design, streamer, IDs")
+        case .font:
+            return t("Шрифт всего приложения", "The font of the whole app")
         case .bubbles:
             return t("Непрозрачность пузырей", "Bubble opacity")
         case .effects:
@@ -773,6 +862,7 @@ private enum IlvSubpage: Int, CaseIterable {
     case calls
     case colors
     case interface
+    case font
     case bubbles
     case effects
     case tabs
@@ -791,7 +881,7 @@ private enum IlvSubpage: Int, CaseIterable {
             return .messages
         case .passcode, .lockedChats, .calls:
             return .security
-        case .colors, .interface, .bubbles, .effects, .tabs:
+        case .colors, .interface, .font, .bubbles, .effects, .tabs:
             return .appearance
         case .location, .battery, .export, .developer, .updates:
             return .other
@@ -819,17 +909,19 @@ private enum IlvSubpage: Int, CaseIterable {
         case .stories:
             return [.stories]
         case .voice:
-            return [.voice, .media]
+            return [.voice, .callVoice, .media, .videoBackground, .videoFilter, .videoBeauty]
         case .passcode:
             return [.duress]
         case .lockedChats:
             return [.lockedChats]
         case .calls:
-            return [.calls]
+            return [.calls, .callVoice]
         case .colors:
             return [.palettePresets, .paletteOwn, .paletteMore]
         case .interface:
             return [.appearance]
+        case .font:
+            return [.appFont]
         case .bubbles:
             return [.bubbleAlpha]
         case .effects:
@@ -883,6 +975,8 @@ private enum IlvSubpage: Int, CaseIterable {
             return IlvIcon(symbol: "paintpalette.fill", color: 0xFF2D55)
         case .interface:
             return IlvIcon(symbol: "square.grid.2x2.fill", color: 0xAF52DE)
+        case .font:
+            return IlvIcon(symbol: "textformat", color: 0x5856D6)
         case .bubbles:
             return IlvIcon(symbol: "bubble.left.fill", color: 0x007AFF)
         case .effects:
@@ -1034,6 +1128,11 @@ private enum IlvPrivacySection: Int32 {
     case effectPlace
     case notifications
     case updates
+    case callVoice
+    case videoBackground
+    case videoFilter
+    case videoBeauty
+    case appFont
 }
 
 /// A row of the "Own colors" page: a ready-made palette or one color.
@@ -1082,6 +1181,7 @@ private enum IlvFlag: Equatable {
     case showTabTitles
     case palettePerAccount
     case effectsEverywhere
+    case videoBeauty
 }
 
 /// One-of-many rows.
@@ -1096,6 +1196,10 @@ private enum IlvChoice: Equatable {
     case snowLook(IlvChatEffect.SnowLook)
     case effectAmount(IlvChatEffect.Amount)
     case effectSpeed(IlvChatEffect.Speed)
+    case callVoice(IlvVoicePreset)
+    case videoBackground(IlvVideoBackground)
+    case videoFilter(IlvVideoFilter)
+    case appFont(IlvAppFont)
 }
 
 private enum IlvSlider: Equatable {
@@ -1415,6 +1519,11 @@ private struct IlvPrivacyState: Equatable {
     var effectAmount: IlvChatEffect.Amount
     var effectSpeed: IlvChatEffect.Speed
     var effectsEverywhere: Bool
+    var callVoice: IlvVoicePreset
+    var videoBackground: IlvVideoBackground
+    var videoFilter: IlvVideoFilter
+    var videoBeauty: Bool
+    var appFont: IlvAppFont
 
     static func current() -> IlvPrivacyState {
         var values: [IlvPrivacyOption: Bool] = [:]
@@ -1422,7 +1531,7 @@ private struct IlvPrivacyState: Equatable {
             values[option] = IlvPrivacy.isEnabled(option)
         }
         let coordinate = IlvLocationEmulation.coordinate
-        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount(), deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order, accentId: IlvAppearance.accentId, shownActivities: IlvActivityFilter.shownKinds().map { $0.rawValue }.sorted(), ghostFolderIds: IlvGhostFolders.folderIds(), palette: ilvCurrentPalette(), palettePerAccount: IlvPalette.isPerAccount, palettePreset: IlvPalette.currentPresetId, chatEffect: IlvChatEffect.current, snowLook: IlvChatEffect.snowLook, effectAmount: IlvChatEffect.amount, effectSpeed: IlvChatEffect.speed, effectsEverywhere: IlvChatEffect.everywhere)
+        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount(), deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order, accentId: IlvAppearance.accentId, shownActivities: IlvActivityFilter.shownKinds().map { $0.rawValue }.sorted(), ghostFolderIds: IlvGhostFolders.folderIds(), palette: ilvCurrentPalette(), palettePerAccount: IlvPalette.isPerAccount, palettePreset: IlvPalette.currentPresetId, chatEffect: IlvChatEffect.current, snowLook: IlvChatEffect.snowLook, effectAmount: IlvChatEffect.amount, effectSpeed: IlvChatEffect.speed, effectsEverywhere: IlvChatEffect.everywhere, callVoice: IlvVoicePreset.call, videoBackground: IlvVideoEffects.background, videoFilter: IlvVideoEffects.filter, videoBeauty: IlvVideoEffects.beauty, appFont: IlvAppFont.current)
     }
 
     func value(_ option: IlvPrivacyOption) -> Bool {
@@ -1622,10 +1731,42 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
         id += 1
     }
 
+    entries.append(.header(1010, .callVoice, strings.callVoiceHeader))
+    var callVoiceId: Int32 = 1011
+    for preset in IlvVoicePreset.allCases {
+        entries.append(.choice(callVoiceId, .callVoice, .callVoice(preset), strings.label(preset), state.callVoice == preset))
+        callVoiceId += 1
+    }
+    entries.append(.footer(1039, .callVoice, strings.callVoiceFooter))
+
     entries.append(.header(1040, .media, strings.mediaHeader))
     entries.append(.toggle(1041, .media, .blurFacesInVideoMessages, strings.label(.blurFacesInVideoMessages), state.value(.blurFacesInVideoMessages)))
     entries.append(.toggle(1042, .media, .rearCameraVideoMessages, strings.label(.rearCameraVideoMessages), state.value(.rearCameraVideoMessages)))
     entries.append(.footer(1079, .media, strings.mediaFooter))
+
+    entries.append(.header(1100, .videoBackground, strings.videoBackgroundHeader))
+    var backgroundId: Int32 = 1101
+    for background in IlvVideoBackground.allCases {
+        entries.append(.choice(backgroundId, .videoBackground, .videoBackground(background), strings.label(background), state.videoBackground == background))
+        backgroundId += 1
+    }
+    entries.append(.header(1120, .videoFilter, strings.videoFilterHeader))
+    var filterId: Int32 = 1121
+    for filter in IlvVideoFilter.allCases {
+        entries.append(.choice(filterId, .videoFilter, .videoFilter(filter), strings.label(filter), state.videoFilter == filter))
+        filterId += 1
+    }
+    entries.append(.header(1140, .videoBeauty, strings.videoBeautyHeader))
+    entries.append(.flag(1141, .videoBeauty, .videoBeauty, strings.videoBeauty, state.videoBeauty))
+    entries.append(.footer(1159, .videoBeauty, strings.videoEffectsFooter))
+
+    entries.append(.header(2700, .appFont, strings.appFontHeader))
+    var fontId: Int32 = 2701
+    for font in IlvAppFont.allCases {
+        entries.append(.choice(fontId, .appFont, .appFont(font), strings.label(font), state.appFont == font))
+        fontId += 1
+    }
+    entries.append(.footer(2729, .appFont, strings.appFontFooter))
 
     entries.append(.header(200, .appearance, strings.appearanceHeader))
     entries.append(.toggle(201, .appearance, .classicDesign, strings.label(.classicDesign), state.value(.classicDesign)))
@@ -2070,6 +2211,8 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
             IlvPalette.isPerAccount = value
         case .effectsEverywhere:
             IlvChatEffect.everywhere = value
+        case .videoBeauty:
+            IlvVideoEffects.beauty = value
         case .showCallsTab:
             let _ = updateCallListSettingsInteractively(accountManager: accountManager, { settings in
                 return settings.withUpdatedShowTab(value)
@@ -2098,6 +2241,19 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
             IlvChatEffect.amount = amount
         case let .effectSpeed(speed):
             IlvChatEffect.speed = speed
+        case let .callVoice(preset):
+            IlvVoicePreset.call = preset
+            // A call in progress picks the new voice up from this notification.
+            NotificationCenter.default.post(name: Notification.Name("ilvtg.settingsChanged"), object: nil)
+        case let .videoBackground(background):
+            IlvVideoEffects.background = background
+        case let .videoFilter(filter):
+            IlvVideoEffects.filter = filter
+        case let .appFont(font):
+            IlvAppFont.current = font
+            if font.rawValue != IlvFont.currentId {
+                showToastImpl?(strings.appFontRestart)
+            }
         }
         refresh()
     }, perform: { action in
