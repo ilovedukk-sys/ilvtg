@@ -84,8 +84,8 @@ public struct IlvStrings {
     var contentHeader: String { return t("ЗАЩИЩЁННЫЙ КОНТЕНТ", "PROTECTED CONTENT") }
     var contentFooter: String {
         return t(
-            "В чатах и каналах с запретом копирования можно копировать текст, сохранять медиа и делать скриншоты. Пересылка оттуда тоже работает: сообщения отправляются от вас как новые, фото, видео, голосовые и файлы скачиваются и загружаются заново. «Разрешить скриншоты» снимает блокировку снимков экрана (в том числе у одноразовых фото и видео и в секретных чатах), и собеседник не получает уведомление о скриншоте. Одноразовые фото и видео можно сохранить: долгое нажатие → «Сохранить в галерею».",
-            "In chats and channels that restrict saving content you can copy text, save media and take screenshots. Forwarding works too: messages are sent from you as new ones, and photos, videos, voice messages and files are downloaded and uploaded again. \"Allow screenshots\" lifts the screenshot block (view-once photos and videos and secret chats included) and the other side is not notified. View-once photos and videos can be saved: long-press → \"Save to Gallery\"."
+            "В чатах и каналах с запретом копирования можно копировать текст, сохранять медиа и делать скриншоты. Пересылка оттуда тоже работает: сообщения отправляются от вас как новые, фото, видео, голосовые и файлы скачиваются и загружаются заново. «Разрешить скриншоты» снимает блокировку снимков экрана (в том числе у одноразовых фото и видео и в секретных чатах), и собеседник не получает уведомление о скриншоте. Одноразовые фото и видео можно сохранить: долгое нажатие → «Сохранить в галерею».\n\n«Открывать скрытое для iOS»: каналы, боты и сообщения, которые Telegram скрывает только в приложении для iPhone из-за правил App Store («couldn't be displayed on your device»), открываются как в Telegram Desktop и веб-версии. Ограничения, которые Telegram применяет на всех платформах, остаются.",
+            "In chats and channels that restrict saving content you can copy text, save media and take screenshots. Forwarding works too: messages are sent from you as new ones, and photos, videos, voice messages and files are downloaded and uploaded again. \"Allow screenshots\" lifts the screenshot block (view-once photos and videos and secret chats included) and the other side is not notified. View-once photos and videos can be saved: long-press → \"Save to Gallery\".\n\n\"Open content hidden on iOS\": channels, bots and messages that Telegram hides only in its iPhone app because of App Store rules (\"couldn't be displayed on your device\") open as in Telegram Desktop and on the web. Restrictions Telegram applies on every platform stay."
         )
     }
     var editHistoryFooter: String {
@@ -374,6 +374,8 @@ public struct IlvStrings {
             return t("Отправлять, не выходя в сеть", "Send without going online")
         case .ignoreCopyProtection:
             return t("Обходить запрет копирования", "Ignore copy restrictions")
+        case .ignoreIosRestrictions:
+            return t("Открывать скрытое для iOS", "Open content hidden on iOS")
         case .hideScreenshots:
             return t("Разрешить скриншоты", "Allow screenshots")
         case .keepEditHistory:
@@ -1722,6 +1724,7 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     entries.append(.header(80, .content, strings.contentHeader))
     entries.append(.toggle(81, .content, .ignoreCopyProtection, strings.label(.ignoreCopyProtection), state.value(.ignoreCopyProtection)))
     entries.append(.toggle(82, .content, .hideScreenshots, strings.label(.hideScreenshots), state.value(.hideScreenshots)))
+    entries.append(.toggle(83, .content, .ignoreIosRestrictions, strings.label(.ignoreIosRestrictions), state.value(.ignoreIosRestrictions)))
     entries.append(.footer(99, .content, strings.contentFooter))
 
     entries.append(.header(1000, .voice, strings.voiceHeader))

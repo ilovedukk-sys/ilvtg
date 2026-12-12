@@ -128,10 +128,13 @@ public enum IlvPrivacyOption: String, CaseIterable {
     case highQualityMedia
     /// Once a day the app asks GitHub whether a newer ilvtg is out.
     case checkUpdates
+    /// Channels, bots and messages that Telegram hides only in its iOS app (App Store rules) open
+    /// as they do in Telegram Desktop and on the web. Restrictions for every platform still apply.
+    case ignoreIosRestrictions
 
     public var defaultValue: Bool {
         switch self {
-        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline, .streamerWhileRecording, .callsViaServer, .localNotifications, .localNotificationPreviews, .highQualityMedia:
+        case .blockSponsored, .showChatGhostButton, .keepDeletedMessages, .keepSelfDestructing, .replayViewOnce, .showPeerId, .cherryAccent, .ghostSending, .ignoreCopyProtection, .hideScreenshots, .keepEditHistory, .confirmCalls, .downloadStories, .cleanLinks, .stripMetadata, .showRegistrationDate, .translateOnDevice, .appSwitcherShield, .localTranscription, .notifyTrackedOnline, .streamerWhileRecording, .callsViaServer, .localNotifications, .localNotificationPreviews, .highQualityMedia, .ignoreIosRestrictions:
             return true
         case .ghostInPrivateChats, .ghostInGroups:
             return true

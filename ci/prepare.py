@@ -2374,6 +2374,19 @@ def release_1_2(t: Tree):
            "\n"
            "/// ilvtg: the pitch of the microphone in calls (1 is the real voice). Applies at once, mid-call too.\n"
            "+ (void)ilvSetVoicePitchRatio:(float)ratio;\n")
+    # Content hidden only in the iOS app ("couldn't be displayed on your device"): Telegram marks
+    # channels, bots and messages with per-platform rules for the App Store, and the same content
+    # opens in Telegram Desktop and on the web. With the option on, only rules for every platform
+    # apply. This is the one check behind peers, messages, media and sensitive-content rules.
+    t.edit("ios-restrictions", "submodules/TelegramCore/Sources/Utils/PeerUtils.swift",
+           "            let component = String(component)\n"
+           "            return component == \"all\" || component == platform || contentSettings.addContentRestrictionReasons.contains(component)\n",
+           "            let component = String(component)\n"
+           "            if IlvPrivacy.isEnabled(.ignoreIosRestrictions) {\n"
+           "                return component == \"all\"\n"
+           "            }\n"
+           "            return component == \"all\" || component == platform || contentSettings.addContentRestrictionReasons.contains(component)\n")
+
     f = "submodules/TelegramVoip/Sources/OngoingCallContext.swift"
     t.edit("call-voice-apply", f,
            "        public static func create(enableSystemMute: Bool, enableMicrophone: Bool) -> AudioDevice? {\n",
