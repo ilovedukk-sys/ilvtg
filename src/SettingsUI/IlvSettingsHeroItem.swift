@@ -86,6 +86,9 @@ private final class IlvSettingsHeroItemNode: ListViewItemNode {
         self.titleLabel.textAlignment = .center
         self.subtitleLabel.font = .systemFont(ofSize: 17.0, weight: .regular)
         self.subtitleLabel.textAlignment = .center
+        // The version, build and Telegram version shrink a little rather than get cut on narrow screens.
+        self.subtitleLabel.adjustsFontSizeToFitWidth = true
+        self.subtitleLabel.minimumScaleFactor = 0.75
     }
 
     override func didLoad() {

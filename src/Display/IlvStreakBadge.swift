@@ -1,8 +1,8 @@
 // ilvtg — the streak mark beside a person's name (1.3): a flame and the number of days in a row, as
 // TikTok draws it. The flame is in color, with a pink number, once today counts, and gray while the
 // streak still waits for today. Copied into submodules/Display/Source/ by ci/prepare.py; the chat
-// list row, the chat's title and the profile header draw it (IlvStreaks in TelegramCore has the
-// numbers).
+// list row and the profile header draw the flame with the number, the chat's title only the flame,
+// where room is short (IlvStreaks in TelegramCore has the numbers).
 
 import Foundation
 import UIKit
@@ -20,11 +20,12 @@ public enum IlvStreakBadge {
     private static let lock = NSLock()
     private static var cache: [String: UIImage] = [:]
 
-    /// The flame and the number, `fontSize` points high, ready to put next to the name. The images
-    /// are kept, so asking again while laying out is cheap. Safe off the main thread.
-    public static func image(count: Int, active: Bool, fontSize: CGFloat, style: Style) -> UIImage? {
+    /// The flame and the number, `fontSize` points high, ready to put next to the name; only the
+    /// flame without `showsCount`. The images are kept, so asking again while laying out is cheap.
+    /// Safe off the main thread.
+    public static func image(count: Int, active: Bool, fontSize: CGFloat, style: Style, showsCount: Bool = true) -> UIImage? {
         let font = Font.semibold(fontSize)
-        let key = "\(count)/\(active)/\(fontSize)/\(style.rawValue)/\(font.fontName)"
+        let key = "\(showsCount ? count : -1)/\(active)/\(fontSize)/\(style.rawValue)/\(font.fontName)"
         lock.lock()
         if let cached = cache[key] {
             lock.unlock()
@@ -45,13 +46,16 @@ public enum IlvStreakBadge {
                 numberColor = UIColor(white: 1.0, alpha: 0.78)
             }
         }
-        let text = NSAttributedString(string: "\(count)", attributes: [.font: font, .foregroundColor: numberColor])
-        let textBounds = text.boundingRect(with: CGSize(width: 1000.0, height: 1000.0), options: .usesLineFragmentOrigin, context: nil)
-        let textSize = CGSize(width: ceil(textBounds.width), height: ceil(textBounds.height))
+        let text: NSAttributedString? = showsCount ? NSAttributedString(string: "\(count)", attributes: [.font: font, .foregroundColor: numberColor]) : nil
+        var textSize = CGSize()
+        if let text = text {
+            let textBounds = text.boundingRect(with: CGSize(width: 1000.0, height: 1000.0), options: .usesLineFragmentOrigin, context: nil)
+            textSize = CGSize(width: ceil(textBounds.width), height: ceil(textBounds.height))
+        }
 
         let flameHeight = ceil(fontSize * 1.1)
         let flameWidth = ceil(flameHeight * 24.0 / 28.0)
-        let spacing = max(1.0, floor(fontSize * 0.1))
+        let spacing = text == nil ? 0.0 : max(1.0, floor(fontSize * 0.1))
         let height = max(flameHeight, textSize.height)
         let size = CGSize(width: flameWidth + spacing + textSize.width, height: height)
 
@@ -64,9 +68,11 @@ public enum IlvStreakBadge {
             drawFlame(context, active: active, style: style)
             context.restoreGState()
 
-            UIGraphicsPushContext(context)
-            text.draw(at: CGPoint(x: flameWidth + spacing, y: floor((height - textSize.height) / 2.0)))
-            UIGraphicsPopContext()
+            if let text = text {
+                UIGraphicsPushContext(context)
+                text.draw(at: CGPoint(x: flameWidth + spacing, y: floor((height - textSize.height) / 2.0)))
+                UIGraphicsPopContext()
+            }
         })
         if let image = image {
             lock.lock()

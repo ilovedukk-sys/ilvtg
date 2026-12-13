@@ -11,8 +11,13 @@
 // app. They used to be a CAEmitterLayer, but iOS throws an emitter's particles away and starts it
 // over from the top edge whenever it renders the layer afresh (returning to the app, unlocking,
 // going between screens), so the snow came down only near the top. Stars and fireflies, which
-// appear anywhere on the screen, are still an emitter. The effect stays off in Low Power Mode and
-// with Reduce Motion.
+// appear anywhere on the screen, are still an emitter.
+//
+// Battery: the particle layers are made once, and Core Animation moves them outside the app, so
+// the app itself does nothing while the effect runs. What costs is redrawing the screen, so the
+// effect asks for 30 frames a second (60 for rain, confetti and the fast speed) instead of the 120
+// of a ProMotion screen, and keeps at most a few hundred particles. It stays off in Low Power
+// Mode, with Reduce Motion and while the phone is hot.
 
 import Foundation
 import UIKit
@@ -120,8 +125,9 @@ func ilvAttachAppEffects(to containerView: UIView) {
 }
 
 /// Calls the handler on the main queue whenever the visible effect may change: its settings,
-/// Low Power Mode or Reduce Motion. With true when the app comes back from the background, where
-/// the effect is checked for animations iOS may have dropped.
+/// Low Power Mode, Reduce Motion or the phone heating up and cooling off. With true when the app
+/// comes back from the background, where the effect is checked for animations iOS may have
+/// dropped.
 private final class IlvEffectObserver {
     private var observers: [NSObjectProtocol] = []
 
@@ -129,7 +135,8 @@ private final class IlvEffectObserver {
         let names: [Notification.Name] = [
             IlvChatEffect.didChangeNotification,
             .NSProcessInfoPowerStateDidChange,
-            UIAccessibility.reduceMotionStatusDidChangeNotification
+            UIAccessibility.reduceMotionStatusDidChangeNotification,
+            ProcessInfo.thermalStateDidChangeNotification
         ]
         for name in names {
             self.observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main, using: { _ in
@@ -174,7 +181,7 @@ private final class IlvEffectRenderer {
 
     func update(effect requested: IlvChatEffect, size: CGSize) {
         var effect = requested
-        if size.width < 1.0 || size.height < 1.0 || ProcessInfo.processInfo.isLowPowerModeEnabled || UIAccessibility.isReduceMotionEnabled {
+        if size.width < 1.0 || size.height < 1.0 || ProcessInfo.processInfo.isLowPowerModeEnabled || UIAccessibility.isReduceMotionEnabled || ilvIsTooHot() {
             effect = .off
         }
         let amount = IlvChatEffect.amount
@@ -240,7 +247,18 @@ private struct IlvParticle {
 }
 
 /// The most particle layers one effect keeps on screen.
-private let ilvLoopLimit = 360
+private let ilvLoopLimit = 250
+
+/// Whether the phone is hot enough for iOS to start slowing it down; the effect waits until it
+/// cools off.
+private func ilvIsTooHot() -> Bool {
+    switch ProcessInfo.processInfo.thermalState {
+    case .serious, .critical:
+        return true
+    default:
+        return false
+    }
+}
 
 /// A falling or rising effect as plain layers, each crossing the screen again and again on its own
 /// path, at the speed, drift, spin and fading of its cell. Every one starts at a random point of
@@ -251,6 +269,8 @@ private func ilvLoopLayer(_ effect: IlvChatEffect, particles: [IlvParticle], amo
     let rising: Bool
     // How far the particles sway from side to side.
     let sway: CGFloat
+    // Slow particles look the same at 30 frames a second; fast ones need 60.
+    var framesPerSecond: Float = speedFactor > 1.2 ? 60.0 : 30.0
     switch effect {
     case .snow:
         rising = false
@@ -261,9 +281,11 @@ private func ilvLoopLayer(_ effect: IlvChatEffect, particles: [IlvParticle], amo
     case .confetti:
         rising = false
         sway = 0.6
+        framesPerSecond = 60.0
     case .rain:
         rising = false
         sway = 0.0
+        framesPerSecond = 60.0
     case .hearts:
         rising = true
         sway = 0.8
@@ -279,6 +301,13 @@ private func ilvLoopLayer(_ effect: IlvChatEffect, particles: [IlvParticle], amo
     let total = counts.reduce(0, +)
     if total > ilvLoopLimit {
         counts = counts.map { Int((Double($0) * Double(ilvLoopLimit) / Double(total)).rounded()) }
+    }
+
+    // Asks Core Animation to redraw for the animation no more often than that.
+    func paced(_ animation: CAAnimation) {
+        if #available(iOS 15.0, *) {
+            animation.preferredFrameRateRange = CAFrameRateRange(minimum: min(24.0, framesPerSecond), maximum: framesPerSecond, preferred: framesPerSecond)
+        }
     }
 
     let container = CALayer()
@@ -331,6 +360,7 @@ private func ilvLoopLayer(_ effect: IlvChatEffect, particles: [IlvParticle], amo
                 animation.repeatCount = .infinity
                 animation.isRemovedOnCompletion = false
                 animation.timeOffset = phase
+                paced(animation)
                 return animation
             }
 
@@ -361,6 +391,7 @@ private func ilvLoopLayer(_ effect: IlvChatEffect, particles: [IlvParticle], amo
                 swing.isRemovedOnCompletion = false
                 swing.timeOffset = Double.random(in: 0.0 ..< 2.0 * swing.duration)
                 swing.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                paced(swing)
                 layer.add(swing, forKey: "sway")
             }
 
@@ -395,6 +426,7 @@ private func ilvLoopLayer(_ effect: IlvChatEffect, particles: [IlvParticle], amo
     appear.fromValue = 0.0
     appear.toValue = 1.0
     appear.duration = 0.6
+    paced(appear)
     container.add(appear, forKey: "appear")
     return container
 }

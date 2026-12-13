@@ -1633,7 +1633,17 @@ private func ilvRootEntries(state: IlvPrivacyState) -> [IlvPrivacyEntry] {
     let strings = IlvStrings()
     var entries: [IlvPrivacyEntry] = []
     let telegramVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
-    entries.append(.hero(0, "ilvtg", telegramVersion.isEmpty ? ilvVersion : "\(ilvVersion) · Telegram \(telegramVersion)"))
+    // The build number is the GitHub Actions run number (ci/build.py), the one in the name of the
+    // build's download, so that builds of the same version can be told apart.
+    let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? ""
+    var versionLine = ilvVersion
+    if !build.isEmpty {
+        versionLine += " · " + strings.t("сборка", "build") + " " + build
+    }
+    if !telegramVersion.isEmpty {
+        versionLine += " · Telegram " + telegramVersion
+    }
+    entries.append(.hero(0, "ilvtg", versionLine))
     entries.append(.header(1, .categories, strings.categoriesHeader))
     var id: Int32 = 2
     for category in IlvCategory.allCases {

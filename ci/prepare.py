@@ -3090,7 +3090,8 @@ def release_1_3(t: Tree):
            "        }\n"
            "    }\n")
 
-    # The chat's title: the mark after the name's icons, before the muted icon.
+    # The chat's title: only the flame, where room is short, after the name's icons and before the
+    # muted icon.
     f = "submodules/TelegramUI/Components/ChatTitleView/Sources/ChatTitleComponent.swift"
     t.edit("streak-chat-title-property", f,
            "        private var statusIcon: ComponentView<Empty>?\n",
@@ -3127,7 +3128,7 @@ def release_1_3(t: Tree):
            "            var titleRightIconsWidth: CGFloat = 0.0\n",
            "            var ilvStreakImage: UIImage?\n"
            "            if case let .peer(ilvPeerView, _, _, _, ilvIsScheduled, _, _, _, _) = component.content, !ilvIsScheduled, let ilvUser = ilvPeerView.peer as? TelegramUser, ilvUser.botInfo == nil, ilvUser.id != component.context.account.peerId, !ilvUser.id.isTelegramNotifications, let ilvStreak = IlvStreaks.info(account: component.context.account, peerId: ilvUser.id) {\n"
-           "                ilvStreakImage = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: 15.0, style: component.theme.overallDarkAppearance ? .dark : .light)\n"
+           "                ilvStreakImage = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: 15.0, style: component.theme.overallDarkAppearance ? .dark : .light, showsCount: false)\n"
            "            }\n"
            "            var titleRightIconsWidth: CGFloat = 0.0\n"
            "            if let ilvStreakImage {\n"
