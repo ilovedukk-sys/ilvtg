@@ -326,35 +326,39 @@ private final class IlvFlamePetView: UIView {
         let dark = UIColor(red: 0.27, green: 0.12, blue: 0.08, alpha: 1.0).cgColor
         let vertical = size.height / 28.0
 
-        for x in [8.6, 15.4] as [CGFloat] {
-            let center = CGPoint(x: x * unit, y: 16.6 * vertical)
+        // Solid dark ovals with two highlights, the usual cute look; no whites, so the pet never
+        // looks cross-eyed whatever its size.
+        let eyeColor = UIColor(red: 0.14, green: 0.06, blue: 0.05, alpha: 1.0).cgColor
+        let eyeSize = CGSize(width: 2.6 * unit, height: 3.4 * unit)
+        for x in [9.2, 14.8] as [CGFloat] {
             let eye = CALayer()
-            let radius = 2.5 * unit
-            eye.bounds = CGRect(x: 0.0, y: 0.0, width: radius * 2.0, height: radius * 2.2)
-            eye.position = center
+            eye.bounds = CGRect(origin: CGPoint(), size: eyeSize)
+            eye.position = CGPoint(x: x * unit, y: 16.4 * vertical)
             if self.isAwake {
-                let white = CAShapeLayer()
-                white.path = UIBezierPath(ovalIn: eye.bounds).cgPath
-                white.fillColor = UIColor.white.cgColor
-                eye.addSublayer(white)
-                let pupilRadius = radius * 0.62
-                let pupil = CAShapeLayer()
-                pupil.path = UIBezierPath(ovalIn: CGRect(x: radius - pupilRadius + radius * 0.12, y: radius * 1.1 - pupilRadius + radius * 0.1, width: pupilRadius * 2.0, height: pupilRadius * 2.0)).cgPath
-                pupil.fillColor = dark
-                eye.addSublayer(pupil)
-                let shine = CAShapeLayer()
-                let shineRadius = radius * 0.24
-                shine.path = UIBezierPath(ovalIn: CGRect(x: radius - shineRadius * 0.4, y: radius * 0.62, width: shineRadius * 2.0, height: shineRadius * 2.0)).cgPath
-                shine.fillColor = UIColor.white.cgColor
-                eye.addSublayer(shine)
+                let iris = CAShapeLayer()
+                iris.path = UIBezierPath(ovalIn: eye.bounds).cgPath
+                iris.fillColor = eyeColor
+                eye.addSublayer(iris)
+                let big = eyeSize.width * 0.44
+                let small = eyeSize.width * 0.2
+                for rect in [
+                    CGRect(x: eyeSize.width * 0.46, y: eyeSize.height * 0.12, width: big, height: big),
+                    CGRect(x: eyeSize.width * 0.2, y: eyeSize.height * 0.62, width: small, height: small)
+                ] {
+                    let shine = CAShapeLayer()
+                    shine.path = UIBezierPath(ovalIn: rect).cgPath
+                    shine.fillColor = UIColor.white.cgColor
+                    eye.addSublayer(shine)
+                }
             } else {
                 // Asleep: closed eyes, curved down.
                 let lid = CAShapeLayer()
                 let path = UIBezierPath()
-                path.move(to: CGPoint(x: radius * 0.2, y: radius * 1.1))
-                path.addQuadCurve(to: CGPoint(x: radius * 1.8, y: radius * 1.1), controlPoint: CGPoint(x: radius, y: radius * 1.75))
+                let middle = eyeSize.height * 0.5
+                path.move(to: CGPoint(x: 0.0, y: middle))
+                path.addQuadCurve(to: CGPoint(x: eyeSize.width, y: middle), controlPoint: CGPoint(x: eyeSize.width * 0.5, y: middle + eyeSize.width * 0.6))
                 lid.path = path.cgPath
-                lid.strokeColor = dark
+                lid.strokeColor = eyeColor
                 lid.fillColor = UIColor.clear.cgColor
                 lid.lineWidth = max(2.0, unit * 0.55)
                 lid.lineCap = .round
@@ -364,7 +368,7 @@ private final class IlvFlamePetView: UIView {
             self.eyeLayers.append(eye)
         }
 
-        for x in [5.6, 18.4] as [CGFloat] {
+        for x in [6.4, 17.6] as [CGFloat] {
             let cheek = CAShapeLayer()
             let rect = CGRect(x: x * unit - 1.5 * unit, y: 19.6 * vertical - 0.9 * unit, width: 3.0 * unit, height: 1.8 * unit)
             cheek.path = UIBezierPath(ovalIn: rect).cgPath
