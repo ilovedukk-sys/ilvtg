@@ -15,6 +15,10 @@
 // 20:00 reminds about it, if that is enabled. It names nobody, since the lock screen shows it: only
 // how many streaks end at midnight. Hidden and locked chats are left out of it. Nothing here leaves
 // the phone; the fake passcode wipes it (`wipe`).
+//
+// Each streak's flame can be dressed up on its own screen (IlvStreakPet in PeerInfoScreen): a
+// name, a color, which the flame next to the name takes too, and things to wear, which unlock as
+// the streak grows. That is kept here too (`pet`), per person, only on this phone.
 
 import Foundation
 import Postbox
@@ -79,6 +83,8 @@ public enum IlvStreaks {
         var reminderSignature = ""
         /// After the fake passcode's wipe nothing is read or kept again until the app restarts.
         var frozen = false
+        var pets: [Int64: Pet] = [:]
+        var petsLoaded = false
     }
     private static let box = Box()
 
@@ -121,6 +127,8 @@ public enum IlvStreaks {
         box.reminderSignature = ""
         box.loaded = true
         box.frozen = true
+        box.pets = [:]
+        box.petsLoaded = true
         box.lock.unlock()
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [reminderIdentifier])
     }
@@ -211,6 +219,105 @@ public enum IlvStreaks {
             IlvStreaks.scan(postbox: postbox, peerId: peerId, topTimestamp: 0)
         }
         return state.flatMap { IlvStreaks.info($0, today: today) }
+    }
+
+    /// Who wrote today, for the flame's screen: you, and the other person.
+    public static func wroteToday(peerId: PeerId) -> (mine: Bool, theirs: Bool) {
+        let today = IlvStreaks.today()
+        box.lock.lock()
+        defer {
+            box.lock.unlock()
+        }
+        loadIfNeeded()
+        guard !box.frozen, let state = box.states[peerId.toInt64()], state.maskDay == today else {
+            return (false, false)
+        }
+        return ((state.mask & 2) != 0, (state.mask & 1) != 0)
+    }
+
+    /// How a streak's flame looks: its name and color, and what it wears. Empty values are the
+    /// defaults; the screen knows the choices.
+    public struct Pet: Equatable {
+        public var name: String
+        public var color: String
+        public var hat: String
+        public var face: String
+        public var item: String
+
+        public init(name: String = "", color: String = "", hat: String = "", face: String = "", item: String = "") {
+            self.name = name
+            self.color = color
+            self.hat = hat
+            self.face = face
+            self.item = item
+        }
+
+        init(_ values: [String: String]) {
+            self.init(name: values["name"] ?? "", color: values["color"] ?? "", hat: values["hat"] ?? "", face: values["face"] ?? "", item: values["item"] ?? "")
+        }
+
+        var values: [String: String] {
+            return ["name": self.name, "color": self.color, "hat": self.hat, "face": self.face, "item": self.item].filter { !$0.value.isEmpty }
+        }
+    }
+
+    /// Under the "ilvtg.streaks" prefix, so the fake passcode's wipe takes it too.
+    private static let petsKey = "ilvtg.streaks.pets"
+
+    private static func loadPetsIfNeeded() {
+        if box.petsLoaded || !IlvStore.shared.isReady {
+            return
+        }
+        box.petsLoaded = true
+        if let stored = IlvStore.shared.dictionary(forKey: petsKey) {
+            for (key, value) in stored {
+                if let peerId = Int64(key), let values = value as? [String: String] {
+                    box.pets[peerId] = Pet(values)
+                }
+            }
+        }
+    }
+
+    /// The look of the flame with a person. Safe off the main thread.
+    public static func pet(peerId: PeerId) -> Pet {
+        box.lock.lock()
+        defer {
+            box.lock.unlock()
+        }
+        loadPetsIfNeeded()
+        if box.frozen {
+            return Pet()
+        }
+        return box.pets[peerId.toInt64()] ?? Pet()
+    }
+
+    /// Keeps a new look, and the rows, the chat's title and the profile draw the flame again.
+    public static func setPet(_ pet: Pet, peerId: PeerId) {
+        box.lock.lock()
+        loadPetsIfNeeded()
+        if box.frozen || !box.petsLoaded {
+            box.lock.unlock()
+            return
+        }
+        let key = peerId.toInt64()
+        if box.pets[key] == pet {
+            box.lock.unlock()
+            return
+        }
+        if pet == Pet() {
+            box.pets.removeValue(forKey: key)
+        } else {
+            box.pets[key] = pet
+        }
+        var stored: [String: [String: String]] = [:]
+        for (peerId, pet) in box.pets {
+            stored[String(peerId)] = pet.values
+        }
+        box.lock.unlock()
+        IlvStore.shared.set(stored, forKey: petsKey)
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: didChangeNotification, object: nil)
+        }
     }
 
     private static func info(_ state: State, today: Int) -> Info? {

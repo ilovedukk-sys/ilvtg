@@ -3017,7 +3017,7 @@ def release_1_3(t: Tree):
            "                case .group:\n",
            "                        titleAttributedString = NSAttributedString(string: displayTitle, font: titleFont, textColor: textColor)\n"
            "                        if case .chatList = item.chatListLocation, case let .user(user) = itemPeer.peer, user.botInfo == nil, user.id != item.context.account.peerId, !user.id.isTelegramNotifications, let ilvStreak = IlvStreaks.shown(postbox: item.context.account.postbox, peerId: user.id, title: displayTitle, topTimestamp: messages.last?.timestamp, topIncoming: messages.last?.flags.contains(.Incoming) ?? false) {\n"
-           "                            ilvStreakImage = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: floor(titleFont.pointSize * 0.94), style: item.presentationData.theme.overallDarkAppearance ? .dark : .light)\n"
+           "                            ilvStreakImage = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: floor(titleFont.pointSize * 0.94), style: item.presentationData.theme.overallDarkAppearance ? .dark : .light, palette: IlvStreakBadge.Palette(rawValue: IlvStreaks.pet(peerId: user.id).color) ?? .classic)\n"
            "                        }\n"
            "                    }\n"
            "                case .group:\n")
@@ -3128,7 +3128,7 @@ def release_1_3(t: Tree):
            "            var titleRightIconsWidth: CGFloat = 0.0\n",
            "            var ilvStreakImage: UIImage?\n"
            "            if case let .peer(ilvPeerView, _, _, _, ilvIsScheduled, _, _, _, _) = component.content, !ilvIsScheduled, let ilvUser = ilvPeerView.peer as? TelegramUser, ilvUser.botInfo == nil, ilvUser.id != component.context.account.peerId, !ilvUser.id.isTelegramNotifications, let ilvStreak = IlvStreaks.info(account: component.context.account, peerId: ilvUser.id) {\n"
-           "                ilvStreakImage = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: 15.0, style: component.theme.overallDarkAppearance ? .dark : .light, showsCount: false)\n"
+           "                ilvStreakImage = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: 15.0, style: component.theme.overallDarkAppearance ? .dark : .light, palette: IlvStreakBadge.Palette(rawValue: IlvStreaks.pet(peerId: ilvUser.id).color) ?? .classic, showsCount: false)\n"
            "            }\n"
            "            var titleRightIconsWidth: CGFloat = 0.0\n"
            "            if let ilvStreakImage {\n"
@@ -3172,7 +3172,7 @@ def release_1_3(t: Tree):
            "            titleConstrainedSize.width -= 60.0\n"
            "        }\n"
            "        var ilvStreakImages: (regular: UIImage, expanded: UIImage)?\n"
-           "        if case let .user(ilvUser) = peer, ilvUser.botInfo == nil, ilvUser.id != self.context.account.peerId, !ilvUser.id.isTelegramNotifications, let ilvStreak = IlvStreaks.info(account: self.context.account, peerId: ilvUser.id), let ilvRegular = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: 22.0, style: presentationData.theme.overallDarkAppearance ? .dark : .light), let ilvExpanded = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: 22.0, style: .onMedia) {\n"
+           "        if case let .user(ilvUser) = peer, ilvUser.botInfo == nil, ilvUser.id != self.context.account.peerId, !ilvUser.id.isTelegramNotifications, let ilvStreak = IlvStreaks.info(account: self.context.account, peerId: ilvUser.id), let ilvRegular = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: 22.0, style: presentationData.theme.overallDarkAppearance ? .dark : .light, palette: ilvStreakPalette(ilvUser.id)), let ilvExpanded = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: 22.0, style: .onMedia, palette: ilvStreakPalette(ilvUser.id)) {\n"
            "            ilvStreakImages = (ilvRegular, ilvExpanded)\n"
            "            titleConstrainedSize.width -= ilvRegular.size.width + 4.0\n"
            "        }\n")
@@ -3182,6 +3182,12 @@ def release_1_3(t: Tree):
            "            if self.ilvStreakView.superview == nil {\n"
            "                self.titleNode.stateNode(forKey: TitleNodeStateRegular)?.view.addSubview(self.ilvStreakView)\n"
            "                self.titleNode.stateNode(forKey: TitleNodeStateExpanded)?.view.addSubview(self.ilvExpandedStreakView)\n"
+           "            }\n"
+           "            if self.ilvStreakView.gestureRecognizers?.isEmpty ?? true {\n"
+           "                for ilvView in [self.ilvStreakView, self.ilvExpandedStreakView] {\n"
+           "                    ilvView.isUserInteractionEnabled = true\n"
+           "                    ilvView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.ilvStreakTapped)))\n"
+           "                }\n"
            "            }\n"
            "            self.ilvStreakView.image = ilvStreakImages.regular\n"
            "            self.ilvExpandedStreakView.image = ilvStreakImages.expanded\n"
@@ -3195,6 +3201,60 @@ def release_1_3(t: Tree):
            "            self.ilvExpandedStreakView.removeFromSuperview()\n"
            "        }\n"
            "        var titleFrame: CGRect\n")
+
+    # The flame's own screen (IlvStreakPet): tapping the flame next to the name in a profile, or
+    # "Flame" in the profile's More menu, opens it.
+    d = "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/"
+    t.copy("streak-pet-source", ROOT / "src/PeerInfoScreen/IlvStreakPet.swift", d + "IlvStreakPet.swift")
+    t.edit("streak-pet-callback", f,
+           "    var displayEmojiPackTooltip: (() -> Void)?\n",
+           "    var displayEmojiPackTooltip: (() -> Void)?\n"
+           "    var ilvOpenStreakPet: (() -> Void)?\n")
+    t.edit("streak-pet-tap", f,
+           "    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {\n"
+           "        guard let result = super.hitTest(point, with: event) else {\n",
+           "    @objc private func ilvStreakTapped() {\n"
+           "        self.ilvOpenStreakPet?()\n"
+           "    }\n"
+           "\n"
+           "    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {\n"
+           "        guard let result = super.hitTest(point, with: event) else {\n")
+    # The flame sits in the title, which takes no touches of its own: the header hands them to it,
+    # as it does for the emoji status.
+    t.edit("streak-pet-hit", f,
+           "        if !(self.state?.isEditing ?? false) {\n"
+           "            switch self.currentCredibilityIcon {\n",
+           "        if !(self.state?.isEditing ?? false) {\n"
+           "            if self.ilvOpenStreakPet != nil, self.ilvStreakView.superview != nil {\n"
+           "                let ilvView = self.isAvatarExpanded ? self.ilvExpandedStreakView : self.ilvStreakView\n"
+           "                if ilvView.convert(ilvView.bounds, to: self.view).insetBy(dx: -6.0, dy: -8.0).contains(point) {\n"
+           "                    return ilvView\n"
+           "                }\n"
+           "            }\n"
+           "            switch self.currentCredibilityIcon {\n")
+    t.edit("streak-pet-open", d + "PeerInfoScreen.swift",
+           "        self.headerNode.displaySavedMusic = { [weak self] in\n"
+           "            self?.displaySavedMusic()\n"
+           "        }\n",
+           "        self.headerNode.displaySavedMusic = { [weak self] in\n"
+           "            self?.displaySavedMusic()\n"
+           "        }\n"
+           "        self.headerNode.ilvOpenStreakPet = { [weak self] in\n"
+           "            self?.ilvOpenStreakPet()\n"
+           "        }\n")
+    t.edit("streak-pet-menu", d + "PeerInfoScreenPerformButtonAction.swift",
+           "                if case let .user(user) = peer {\n"
+           "                    if user.botInfo == nil && strongSelf.data?.encryptionKeyFingerprint == nil && !user.isDeleted {\n",
+           "                if case let .user(user) = peer {\n"
+           "                    if user.botInfo == nil, user.id != strongSelf.context.account.peerId, IlvStreaks.info(account: strongSelf.context.account, peerId: user.id) != nil {\n"
+           "                        items.append(.action(ContextMenuActionItem(text: ilvStreakPetMenuTitle, icon: { theme in\n"
+           "                            generateTintedImage(image: UIImage(systemName: \"flame\"), color: theme.contextMenu.primaryColor)\n"
+           "                        }, action: { _, f in\n"
+           "                            f(.dismissWithoutContent)\n"
+           "                            self?.ilvOpenStreakPet()\n"
+           "                        })))\n"
+           "                    }\n"
+           "                    if user.botInfo == nil && strongSelf.data?.encryptionKeyFingerprint == nil && !user.isDeleted {\n")
 
     # --- Call recording ---------------------------------------------------------------------------
     # IlvCallRecorder (C++, above) in the call audio module: the playout and the microphone as sent

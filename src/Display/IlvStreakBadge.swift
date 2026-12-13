@@ -2,7 +2,8 @@
 // TikTok draws it. The flame is in color, with a pink number, once today counts, and gray while the
 // streak still waits for today. Copied into submodules/Display/Source/ by ci/prepare.py; the chat
 // list row and the profile header draw the flame with the number, the chat's title only the flame,
-// where room is short (IlvStreaks in TelegramCore has the numbers).
+// where room is short (IlvStreaks in TelegramCore has the numbers). The flame takes the colors
+// chosen on its screen (`Palette`, IlvStreakPet in PeerInfoScreen), which draws a big one too.
 
 import Foundation
 import UIKit
@@ -17,15 +18,82 @@ public enum IlvStreakBadge {
         case onMedia
     }
 
+    /// The flame's colors, chosen on its screen.
+    public enum Palette: String, CaseIterable {
+        case classic
+        case cherry
+        case ice
+        case violet
+        case emerald
+        case gold
+        case rainbow
+    }
+
+    /// A palette's outer flame from top to bottom, its core, and the number beside it.
+    public struct Colors {
+        public let outer: [UIColor]
+        public let outerLocations: [CGFloat]
+        public let core: [UIColor]
+        public let number: UIColor
+    }
+
+    public static func colors(_ palette: Palette) -> Colors {
+        func rgb(_ value: UInt32) -> UIColor {
+            return UIColor(red: CGFloat((value >> 16) & 0xff) / 255.0, green: CGFloat((value >> 8) & 0xff) / 255.0, blue: CGFloat(value & 0xff) / 255.0, alpha: 1.0)
+        }
+        switch palette {
+        case .classic:
+            return Colors(outer: [rgb(0xFF2E5E), rgb(0xFF5E3A), rgb(0xFFAB29)], outerLocations: [0.0, 0.55, 1.0], core: [rgb(0xFFD64F), rgb(0xFFF5AB)], number: rgb(0xFF3361))
+        case .cherry:
+            return Colors(outer: [rgb(0xC2185B), rgb(0xE0446A), rgb(0xFF8FB1)], outerLocations: [0.0, 0.5, 1.0], core: [rgb(0xFFC2D4), rgb(0xFFF0F5)], number: rgb(0xE0446A))
+        case .ice:
+            return Colors(outer: [rgb(0x2F5BFF), rgb(0x3D9BFF), rgb(0x7FE3FF)], outerLocations: [0.0, 0.5, 1.0], core: [rgb(0xB8F1FF), rgb(0xF2FDFF)], number: rgb(0x3D8BFF))
+        case .violet:
+            return Colors(outer: [rgb(0x6A2BFF), rgb(0xA23DFF), rgb(0xFF6FD8)], outerLocations: [0.0, 0.55, 1.0], core: [rgb(0xF0B8FF), rgb(0xFFF0FF)], number: rgb(0x9B4DFF))
+        case .emerald:
+            return Colors(outer: [rgb(0x0E9F6E), rgb(0x2BD18B), rgb(0xB5F25A)], outerLocations: [0.0, 0.5, 1.0], core: [rgb(0xD9FF9E), rgb(0xF6FFE6)], number: rgb(0x16B877))
+        case .gold:
+            return Colors(outer: [rgb(0xE07B00), rgb(0xFFB300), rgb(0xFFE066)], outerLocations: [0.0, 0.5, 1.0], core: [rgb(0xFFF1A8), rgb(0xFFFDEB)], number: rgb(0xF29A00))
+        case .rainbow:
+            return Colors(outer: [rgb(0xFF3B6B), rgb(0xFF9F1C), rgb(0xFFE14D), rgb(0x3DDC97), rgb(0x4DA3FF)], outerLocations: [0.0, 0.3, 0.5, 0.72, 1.0], core: [rgb(0xFFFFFF), rgb(0xFFF6D6)], number: rgb(0xFF3B6B))
+        }
+    }
+
+    /// The flame in a 24 × 28 box: the outer flame with a small tongue on the left, and a lighter
+    /// core at its foot.
+    public static func flamePaths() -> (outer: UIBezierPath, core: UIBezierPath) {
+        let outer = UIBezierPath()
+        outer.move(to: CGPoint(x: 12.0, y: 27.5))
+        outer.addCurve(to: CGPoint(x: 2.5, y: 18.6), controlPoint1: CGPoint(x: 6.0, y: 27.5), controlPoint2: CGPoint(x: 2.5, y: 23.6))
+        outer.addCurve(to: CGPoint(x: 7.0, y: 8.6), controlPoint1: CGPoint(x: 2.5, y: 14.2), controlPoint2: CGPoint(x: 4.6, y: 11.2))
+        outer.addCurve(to: CGPoint(x: 9.9, y: 13.3), controlPoint1: CGPoint(x: 7.1, y: 11.0), controlPoint2: CGPoint(x: 8.2, y: 12.6))
+        outer.addCurve(to: CGPoint(x: 15.6, y: 0.6), controlPoint1: CGPoint(x: 9.6, y: 8.6), controlPoint2: CGPoint(x: 11.6, y: 4.0))
+        outer.addCurve(to: CGPoint(x: 19.0, y: 10.6), controlPoint1: CGPoint(x: 15.4, y: 4.6), controlPoint2: CGPoint(x: 17.0, y: 7.6))
+        outer.addCurve(to: CGPoint(x: 21.5, y: 18.6), controlPoint1: CGPoint(x: 20.6, y: 13.0), controlPoint2: CGPoint(x: 21.5, y: 15.6))
+        outer.addCurve(to: CGPoint(x: 12.0, y: 27.5), controlPoint1: CGPoint(x: 21.5, y: 23.6), controlPoint2: CGPoint(x: 18.0, y: 27.5))
+        outer.close()
+
+        let core = UIBezierPath()
+        core.move(to: CGPoint(x: 12.0, y: 27.5))
+        core.addCurve(to: CGPoint(x: 7.1, y: 22.9), controlPoint1: CGPoint(x: 9.1, y: 27.5), controlPoint2: CGPoint(x: 7.1, y: 25.5))
+        core.addCurve(to: CGPoint(x: 10.3, y: 16.6), controlPoint1: CGPoint(x: 7.1, y: 20.3), controlPoint2: CGPoint(x: 8.8, y: 18.6))
+        core.addCurve(to: CGPoint(x: 12.7, y: 19.8), controlPoint1: CGPoint(x: 10.7, y: 18.3), controlPoint2: CGPoint(x: 11.5, y: 19.4))
+        core.addCurve(to: CGPoint(x: 15.1, y: 14.3), controlPoint1: CGPoint(x: 12.6, y: 17.6), controlPoint2: CGPoint(x: 13.6, y: 15.6))
+        core.addCurve(to: CGPoint(x: 16.9, y: 22.6), controlPoint1: CGPoint(x: 15.9, y: 16.7), controlPoint2: CGPoint(x: 16.9, y: 18.8))
+        core.addCurve(to: CGPoint(x: 12.0, y: 27.5), controlPoint1: CGPoint(x: 16.9, y: 25.4), controlPoint2: CGPoint(x: 14.9, y: 27.5))
+        core.close()
+        return (outer, core)
+    }
+
     private static let lock = NSLock()
     private static var cache: [String: UIImage] = [:]
 
     /// The flame and the number, `fontSize` points high, ready to put next to the name; only the
     /// flame without `showsCount`. The images are kept, so asking again while laying out is cheap.
     /// Safe off the main thread.
-    public static func image(count: Int, active: Bool, fontSize: CGFloat, style: Style, showsCount: Bool = true) -> UIImage? {
+    public static func image(count: Int, active: Bool, fontSize: CGFloat, style: Style, palette: Palette = .classic, showsCount: Bool = true) -> UIImage? {
         let font = Font.semibold(fontSize)
-        let key = "\(showsCount ? count : -1)/\(active)/\(fontSize)/\(style.rawValue)/\(font.fontName)"
+        let key = "\(showsCount ? count : -1)/\(active)/\(fontSize)/\(style.rawValue)/\(palette.rawValue)/\(font.fontName)"
         lock.lock()
         if let cached = cache[key] {
             lock.unlock()
@@ -35,7 +103,7 @@ public enum IlvStreakBadge {
 
         let numberColor: UIColor
         if active {
-            numberColor = UIColor(red: 1.0, green: 0.2, blue: 0.38, alpha: 1.0)
+            numberColor = colors(palette).number
         } else {
             switch style {
             case .light:
@@ -65,7 +133,7 @@ public enum IlvStreakBadge {
             // The flame sits a little low, on the text's baseline side.
             context.translateBy(x: 0.0, y: floor((height - flameHeight) / 2.0))
             context.scaleBy(x: flameWidth / 24.0, y: flameHeight / 28.0)
-            drawFlame(context, active: active, style: style)
+            drawFlame(context, active: active, style: style, palette: palette)
             context.restoreGState()
 
             if let text = text {
@@ -85,37 +153,17 @@ public enum IlvStreakBadge {
         return image
     }
 
-    /// The flame in a 24 × 28 box: the outer flame with a small tongue on the left, and a lighter
-    /// core at its foot.
-    private static func drawFlame(_ context: CGContext, active: Bool, style: Style) {
-        let outer = UIBezierPath()
-        outer.move(to: CGPoint(x: 12.0, y: 27.5))
-        outer.addCurve(to: CGPoint(x: 2.5, y: 18.6), controlPoint1: CGPoint(x: 6.0, y: 27.5), controlPoint2: CGPoint(x: 2.5, y: 23.6))
-        outer.addCurve(to: CGPoint(x: 7.0, y: 8.6), controlPoint1: CGPoint(x: 2.5, y: 14.2), controlPoint2: CGPoint(x: 4.6, y: 11.2))
-        outer.addCurve(to: CGPoint(x: 9.9, y: 13.3), controlPoint1: CGPoint(x: 7.1, y: 11.0), controlPoint2: CGPoint(x: 8.2, y: 12.6))
-        outer.addCurve(to: CGPoint(x: 15.6, y: 0.6), controlPoint1: CGPoint(x: 9.6, y: 8.6), controlPoint2: CGPoint(x: 11.6, y: 4.0))
-        outer.addCurve(to: CGPoint(x: 19.0, y: 10.6), controlPoint1: CGPoint(x: 15.4, y: 4.6), controlPoint2: CGPoint(x: 17.0, y: 7.6))
-        outer.addCurve(to: CGPoint(x: 21.5, y: 18.6), controlPoint1: CGPoint(x: 20.6, y: 13.0), controlPoint2: CGPoint(x: 21.5, y: 15.6))
-        outer.addCurve(to: CGPoint(x: 12.0, y: 27.5), controlPoint1: CGPoint(x: 21.5, y: 23.6), controlPoint2: CGPoint(x: 18.0, y: 27.5))
-        outer.close()
-
-        let core = UIBezierPath()
-        core.move(to: CGPoint(x: 12.0, y: 27.5))
-        core.addCurve(to: CGPoint(x: 7.1, y: 22.9), controlPoint1: CGPoint(x: 9.1, y: 27.5), controlPoint2: CGPoint(x: 7.1, y: 25.5))
-        core.addCurve(to: CGPoint(x: 10.3, y: 16.6), controlPoint1: CGPoint(x: 7.1, y: 20.3), controlPoint2: CGPoint(x: 8.8, y: 18.6))
-        core.addCurve(to: CGPoint(x: 12.7, y: 19.8), controlPoint1: CGPoint(x: 10.7, y: 18.3), controlPoint2: CGPoint(x: 11.5, y: 19.4))
-        core.addCurve(to: CGPoint(x: 15.1, y: 14.3), controlPoint1: CGPoint(x: 12.6, y: 17.6), controlPoint2: CGPoint(x: 13.6, y: 15.6))
-        core.addCurve(to: CGPoint(x: 16.9, y: 22.6), controlPoint1: CGPoint(x: 15.9, y: 16.7), controlPoint2: CGPoint(x: 16.9, y: 18.8))
-        core.addCurve(to: CGPoint(x: 12.0, y: 27.5), controlPoint1: CGPoint(x: 16.9, y: 25.4), controlPoint2: CGPoint(x: 14.9, y: 27.5))
-        core.close()
-
+    /// Draws the flame in a 24 × 28 box: in the palette's colors when today counts, gray when not.
+    private static func drawFlame(_ context: CGContext, active: Bool, style: Style, palette: Palette) {
+        let (outer, core) = flamePaths()
         let outerColors: [UIColor]
         let outerLocations: [CGFloat]
         let coreColors: [UIColor]
         if active {
-            outerColors = [UIColor(red: 1.0, green: 0.18, blue: 0.37, alpha: 1.0), UIColor(red: 1.0, green: 0.37, blue: 0.23, alpha: 1.0), UIColor(red: 1.0, green: 0.67, blue: 0.16, alpha: 1.0)]
-            outerLocations = [0.0, 0.55, 1.0]
-            coreColors = [UIColor(red: 1.0, green: 0.84, blue: 0.31, alpha: 1.0), UIColor(red: 1.0, green: 0.96, blue: 0.67, alpha: 1.0)]
+            let colors = IlvStreakBadge.colors(palette)
+            outerColors = colors.outer
+            outerLocations = colors.outerLocations
+            coreColors = colors.core
         } else {
             switch style {
             case .light:
