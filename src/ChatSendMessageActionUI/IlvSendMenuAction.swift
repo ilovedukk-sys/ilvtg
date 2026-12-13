@@ -3,23 +3,10 @@
 // Copied into submodules/ChatSendMessageActionUI/Sources/ by ci/prepare.py. The gallery's picker
 // context is an IlvSendMenuSource (MediaPickerScreen, edit "picker-send-menu-source"); the
 // attachment panel hands its actions to the menu (edits "send-menu-params-*"), which lists them
-// first (edit "send-menu-items").
+// first (edit "send-menu-items"). IlvSendMenuAction itself is in AccountContext (IlvMediaHooks.swift).
 
 import Foundation
-
-/// One more item of the send button's menu. The menu closes, then `action` runs.
-public final class IlvSendMenuAction {
-    public let title: String
-    /// An SF Symbol.
-    public let systemIcon: String
-    public let action: () -> Void
-
-    public init(title: String, systemIcon: String, action: @escaping () -> Void) {
-        self.title = title
-        self.systemIcon = systemIcon
-        self.action = action
-    }
-}
+import AccountContext
 
 /// Something that offers more ways to send what is selected.
 public protocol IlvSendMenuSource: AnyObject {

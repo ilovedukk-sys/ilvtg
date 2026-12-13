@@ -1,8 +1,10 @@
 // ilvtg — "Send as round video" and "Send sound as voice message" when one video is selected in
-// the gallery (1.3): in its ⋯ menu and in the menu of the send button held down. Copied into
+// the gallery (1.3): in its ⋯ menu, in the menu of the send button held down and in that menu in
+// the gallery's editors (the chat media editor and the legacy gallery). Copied into
 // submodules/MediaPickerUI/Sources/ by ci/prepare.py. MediaPickerScreen works out the two ways
 // (`ilvVideoConversions`, appended by edit "picker-conversions") and lists them (edits
-// "picker-round-video" and "picker-send-menu-source"). The conversion runs through IlvMediaHooks
+// "picker-round-video", "editor-send-menu-*", "legacy-gallery-send-menu-*" and
+// "chat-editor-send-menu-*"). The conversion runs through IlvMediaHooks
 // (AccountContext), and the finished file goes to the chat through the gallery's prepared-messages
 // path, which keeps the reply, the topic and paid-message checks.
 

@@ -5,15 +5,14 @@
 // the whole app" on, AppDelegate's IlvAppEffectView draws the effect over the whole window
 // instead (edit "app-effects-attach").
 //
-// The particles are a CAEmitterLayer, drawn by Core Animation on the GPU. The effect stays off in
-// Low Power Mode and with Reduce Motion. It starts already in full swing: the particles a running
-// effect has on screen appear all over it at once, as ordinary layers that cross the screen once,
-// instead of waiting for the emitter's first particles to arrive from the edge.
-//
-// iOS starts an emitter over, with no particles, when its layer comes back on screen: after the
-// app returns from the background or the screen is unlocked, and when a chat comes back into its
-// window. The effect is then started again, already in full swing, instead of falling from the top
-// edge only.
+// Falling and rising effects are plain layers, each crossing the screen again and again on its own
+// Core Animation path, started at a random point of it: the effect covers the whole screen from
+// the first frame and stays that way, run by Core Animation on the GPU with nothing to do for the
+// app. They used to be a CAEmitterLayer, but iOS throws an emitter's particles away and starts it
+// over from the top edge whenever it renders the layer afresh (returning to the app, unlocking,
+// going between screens), so the snow came down only near the top. Stars and fireflies, which
+// appear anywhere on the screen, are still an emitter. The effect stays off in Low Power Mode and
+// with Reduce Motion.
 
 import Foundation
 import UIKit
@@ -46,8 +45,7 @@ final class IlvChatEffectNode: ASDisplayNode {
         self.refresh()
     }
 
-    /// The settings are read again whenever the chat comes back on screen, and the effect starts
-    /// again in full swing.
+    /// The settings are read again whenever the chat comes back on screen.
     override func didEnterHierarchy() {
         super.didEnterHierarchy()
         self.renderer?.restart()
@@ -123,7 +121,7 @@ func ilvAttachAppEffects(to containerView: UIView) {
 
 /// Calls the handler on the main queue whenever the visible effect may change: its settings,
 /// Low Power Mode or Reduce Motion. With true when the app comes back from the background, where
-/// the effect has to start again.
+/// the effect is checked for animations iOS may have dropped.
 private final class IlvEffectObserver {
     private var observers: [NSObjectProtocol] = []
 
@@ -150,21 +148,28 @@ private final class IlvEffectObserver {
     }
 }
 
-/// One running effect inside a host layer. It is rebuilt when the effect or its settings change
-/// and only laid out again when just the size changes.
+/// One running effect inside a host layer. It is rebuilt when the effect or its settings change,
+/// and when the screen gets wider or taller than its paths; a smaller screen only clips them.
 private final class IlvEffectRenderer {
     private weak var host: CALayer?
+    /// The falling or rising effects: plain layers, each looping across the screen.
+    private var loop: CALayer?
+    /// Stars and fireflies, which appear anywhere on the screen.
     private var emitter: CAEmitterLayer?
-    private var seed: CALayer?
     private var configuration = ""
+    private var size = CGSize()
+    private var builtSize = CGSize()
 
     init(host: CALayer) {
         self.host = host
     }
 
-    /// The next update builds the effect again, with the particles already on screen.
+    /// Builds the effect again on the next update if iOS has dropped its animations, which it
+    /// should not do: they are kept on completion and never complete.
     func restart() {
-        self.configuration = ""
+        if let loop = self.loop, !ilvLoopIsRunning(loop) {
+            self.configuration = ""
+        }
     }
 
     func update(effect requested: IlvChatEffect, size: CGSize) {
@@ -177,49 +182,53 @@ private final class IlvEffectRenderer {
         let look = IlvChatEffect.snowLook
         let configuration = effect == .off ? "off" : "\(effect.rawValue)/\(amount.rawValue)/\(speed.rawValue)/\(look.rawValue)"
         if configuration == self.configuration {
-            if let emitter = self.emitter {
-                ilvLayoutEmitter(emitter, effect: effect, size: size)
+            if size == self.size {
+                return
             }
-            if let seed = self.seed {
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                seed.frame = CGRect(origin: CGPoint(), size: size)
-                CATransaction.commit()
+            if let loop = self.loop {
+                if abs(size.width - self.builtSize.width) < 1.0 && size.height <= self.builtSize.height + 1.0 {
+                    self.size = size
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    loop.frame = CGRect(origin: CGPoint(), size: size)
+                    CATransaction.commit()
+                    return
+                }
+            } else {
+                self.size = size
+                if let emitter = self.emitter {
+                    ilvLayoutEmitter(emitter, effect: effect, size: size)
+                }
+                return
             }
-            return
         }
         self.configuration = configuration
+        self.size = size
+        self.loop?.removeFromSuperlayer()
+        self.loop = nil
         self.emitter?.removeFromSuperlayer()
         self.emitter = nil
-        self.seed?.removeFromSuperlayer()
-        self.seed = nil
 
-        guard let host = self.host else {
+        guard let host = self.host, effect != .off else {
             return
         }
         let particles = ilvEmitterCells(effect, width: size.width, speed: CGFloat(speed.factor), look: look)
-        let cells = particles.map { $0.cell }
-        if cells.isEmpty {
+        if particles.isEmpty {
+            return
+        }
+        if let loop = ilvLoopLayer(effect, particles: particles, amount: amount.factor, speed: CGFloat(speed.factor), spins: !(effect == .snow && look == .flakes), size: size) {
+            host.addSublayer(loop)
+            self.loop = loop
+            self.builtSize = size
             return
         }
         let emitter = CAEmitterLayer()
-        emitter.emitterCells = cells
+        emitter.emitterCells = particles.map { $0.cell }
         // A multiplier on every cell's birth rate.
         emitter.birthRate = amount.factor
         ilvLayoutEmitter(emitter, effect: effect, size: size)
         host.addSublayer(emitter)
         self.emitter = emitter
-
-        // The particles a running effect would already have on screen. They fade in, cross the
-        // screen once and are then removed with their layer.
-        if let seeded = ilvSeedLayer(effect, particles: particles, amount: amount.factor, size: size) {
-            let seed = seeded.0
-            host.addSublayer(seed)
-            self.seed = seed
-            DispatchQueue.main.asyncAfter(deadline: .now() + seeded.1 + 1.0, execute: { [weak seed] in
-                seed?.removeFromSuperlayer()
-            })
-        }
     }
 }
 
@@ -230,35 +239,57 @@ private struct IlvParticle {
     let tint: UIColor?
 }
 
-/// The particles a falling or rising effect has on screen while it runs, as plain layers scattered
-/// over the whole screen. Each one fades in and crosses the rest of the screen once, at its cell's
-/// speed and drift. Nil for effects whose particles appear anywhere on the screen anyway. The second
-/// value is how long the longest crossing takes.
-private func ilvSeedLayer(_ effect: IlvChatEffect, particles: [IlvParticle], amount: Float, size: CGSize) -> (CALayer, Double)? {
+/// The most particle layers one effect keeps on screen.
+private let ilvLoopLimit = 360
+
+/// A falling or rising effect as plain layers, each crossing the screen again and again on its own
+/// path, at the speed, drift, spin and fading of its cell. Every one starts at a random point of
+/// its path, so the effect covers the whole screen from the first frame. As many are on screen as
+/// a running emitter of the cells would have. Nil for effects whose particles appear anywhere on
+/// the screen.
+private func ilvLoopLayer(_ effect: IlvChatEffect, particles: [IlvParticle], amount: Float, speed speedFactor: CGFloat, spins: Bool, size: CGSize) -> CALayer? {
     let rising: Bool
+    // How far the particles sway from side to side.
+    let sway: CGFloat
     switch effect {
-    case .snow, .petals, .leaves, .confetti:
+    case .snow:
         rising = false
+        sway = 1.0
+    case .petals, .leaves:
+        rising = false
+        sway = 1.6
+    case .confetti:
+        rising = false
+        sway = 0.6
+    case .rain:
+        rising = false
+        sway = 0.0
     case .hearts:
         rising = true
-    case .off, .rain, .stars, .fireflies:
+        sway = 0.8
+    case .off, .stars, .fireflies:
         return nil
     }
+
+    // While running, about birthRate × (time on screen) particles of a cell are on it.
+    var counts = particles.map { particle -> Int in
+        let expected = Double(particle.cell.birthRate) * Double(amount) * ilvCrossingTime(particle.cell, distance: size.height)
+        return max(0, Int(expected.rounded()))
+    }
+    let total = counts.reduce(0, +)
+    if total > ilvLoopLimit {
+        counts = counts.map { Int((Double($0) * Double(ilvLoopLimit) / Double(total)).rounded()) }
+    }
+
     let container = CALayer()
     container.frame = CGRect(origin: CGPoint(), size: size)
-    var longest: Double = 0.0
+    container.masksToBounds = true
 
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    for particle in particles {
+    for (particle, count) in zip(particles, counts) {
         let cell = particle.cell
-        guard let image = particle.image, let cgImage = image.cgImage else {
-            continue
-        }
-        // While running, about birthRate × (time to cross the screen) particles are on it.
-        let expected = Double(cell.birthRate) * Double(amount) * ilvCrossingTime(cell, distance: size.height)
-        let count = min(400, Int(expected.rounded()))
-        if count <= 0 {
+        guard count > 0, let image = particle.image, let cgImage = image.cgImage else {
             continue
         }
         for _ in 0 ..< count {
@@ -274,14 +305,13 @@ private func ilvSeedLayer(_ effect: IlvChatEffect, particles: [IlvParticle], amo
                 layer.contentsScale = image.scale
             }
 
-            let start = CGPoint(x: CGFloat.random(in: 0.0 ... size.width), y: CGFloat.random(in: 0.0 ... size.height))
-            let speed = max(8.0, cell.velocity + CGFloat.random(in: -cell.velocityRange ... cell.velocityRange) * 0.5)
-            let angle = CGFloat.random(in: -cell.emissionRange ... cell.emissionRange)
+            // From just past one edge to just past the other, as long as the cell's particles
+            // take for that distance, their acceleration included.
             let margin = max(side.width, side.height) + 10.0
-            let endY = rising ? -margin : size.height + margin
-            // As long as the emitter's particles take for that distance, acceleration included.
-            let vertical = max(1.0, speed * cos(angle))
-            let distance = abs(endY - start.y)
+            let distance = size.height + 2.0 * margin
+            let velocity = max(8.0, cell.velocity + CGFloat.random(in: -cell.velocityRange ... cell.velocityRange) * 0.5)
+            let angle = CGFloat.random(in: -cell.emissionRange ... cell.emissionRange)
+            let vertical = max(1.0, velocity * cos(angle))
             let acceleration = abs(cell.yAcceleration)
             let time: CGFloat
             if acceleration > 0.01 {
@@ -290,39 +320,68 @@ private func ilvSeedLayer(_ effect: IlvChatEffect, particles: [IlvParticle], amo
                 time = distance / vertical
             }
             let duration = Double(time)
-            let endX = start.x + speed * sin(angle) * time + 0.5 * cell.xAcceleration * time * time
-            let end = CGPoint(x: endX, y: endY)
-            longest = max(longest, duration)
+            let drift = velocity * sin(angle) * time + 0.5 * cell.xAcceleration * time * time
+            let middleX = CGFloat.random(in: 0.0 ... size.width)
+            let start = CGPoint(x: middleX - drift / 2.0, y: rising ? size.height + margin : -margin)
+            let end = CGPoint(x: middleX + drift / 2.0, y: rising ? -margin : size.height + margin)
+            let phase = Double.random(in: 0.0 ..< duration)
 
-            let startAngle = CGFloat.random(in: 0.0 ... 2.0 * .pi)
-            let endAngle = startAngle + (cell.spin + CGFloat.random(in: -cell.spinRange ... cell.spinRange)) * time
-            let alpha = Float(1.0 - Double.random(in: 0.0 ... Double(cell.alphaRange)))
-
-            layer.position = end
-            layer.transform = CATransform3DMakeRotation(endAngle, 0.0, 0.0, 1.0)
-            layer.opacity = alpha
-
-            let move = CABasicAnimation(keyPath: "position")
-            move.fromValue = NSValue(cgPoint: start)
-            move.toValue = NSValue(cgPoint: end)
-            move.duration = duration
-            move.timingFunction = CAMediaTimingFunction(name: .linear)
-            layer.add(move, forKey: "position")
-
-            if abs(endAngle - startAngle) > 0.01 {
-                let spin = CABasicAnimation(keyPath: "transform.rotation.z")
-                spin.fromValue = startAngle
-                spin.toValue = endAngle
-                spin.duration = duration
-                spin.timingFunction = CAMediaTimingFunction(name: .linear)
-                layer.add(spin, forKey: "rotation")
+            func looped(_ animation: CABasicAnimation) -> CABasicAnimation {
+                animation.duration = duration
+                animation.repeatCount = .infinity
+                animation.isRemovedOnCompletion = false
+                animation.timeOffset = phase
+                return animation
             }
 
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0.0
-            fade.toValue = alpha
-            fade.duration = 0.5
-            layer.add(fade, forKey: "opacity")
+            // Placed at the start, out of sight, should the animations ever be gone.
+            layer.position = start
+            let alpha = Float(1.0 - Double.random(in: 0.0 ... Double(cell.alphaRange)))
+            layer.opacity = alpha
+
+            // Distance over time is v·t + a·t²/2: on the unit square u ↦ k·u + (1 − k)·u², with
+            // k the share of the distance covered at the starting speed. As a cubic Bézier, that
+            // parabola has the control points (1/3, k/3) and (2/3, (k + 1)/3).
+            let k = Float(min(1.0, max(0.0, vertical * time / distance)))
+            let move = looped(CABasicAnimation(keyPath: "position"))
+            move.fromValue = NSValue(cgPoint: start)
+            move.toValue = NSValue(cgPoint: end)
+            move.timingFunction = CAMediaTimingFunction(controlPoints: 1.0 / 3.0, k / 3.0, 2.0 / 3.0, (k + 1.0) / 3.0)
+            layer.add(move, forKey: "position")
+
+            if sway > 0.0 {
+                let amplitude = CGFloat.random(in: 4.0 ... 12.0) * sway
+                let swing = CABasicAnimation(keyPath: "position.x")
+                swing.fromValue = -amplitude
+                swing.toValue = amplitude
+                swing.isAdditive = true
+                swing.autoreverses = true
+                swing.duration = Double.random(in: 1.6 ... 3.2) / Double(max(0.3, speedFactor))
+                swing.repeatCount = .infinity
+                swing.isRemovedOnCompletion = false
+                swing.timeOffset = Double.random(in: 0.0 ..< 2.0 * swing.duration)
+                swing.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                layer.add(swing, forKey: "sway")
+            }
+
+            let turn = (cell.spin + CGFloat.random(in: -cell.spinRange ... cell.spinRange)) * time
+            if spins && abs(turn) > 0.05 {
+                let startAngle = CGFloat.random(in: 0.0 ... 2.0 * .pi)
+                layer.transform = CATransform3DMakeRotation(startAngle, 0.0, 0.0, 1.0)
+                let spin = looped(CABasicAnimation(keyPath: "transform.rotation.z"))
+                spin.fromValue = startAngle
+                spin.toValue = startAngle + turn
+                spin.timingFunction = CAMediaTimingFunction(name: .linear)
+                layer.add(spin, forKey: "spin")
+            }
+
+            if cell.alphaSpeed < 0.0 {
+                let fade = looped(CABasicAnimation(keyPath: "opacity"))
+                fade.fromValue = alpha
+                fade.toValue = max(0.0, alpha + cell.alphaSpeed * Float(time))
+                fade.timingFunction = CAMediaTimingFunction(name: .linear)
+                layer.add(fade, forKey: "fade")
+            }
 
             container.addSublayer(layer)
         }
@@ -332,7 +391,20 @@ private func ilvSeedLayer(_ effect: IlvChatEffect, particles: [IlvParticle], amo
     if container.sublayers?.isEmpty ?? true {
         return nil
     }
-    return (container, longest)
+    let appear = CABasicAnimation(keyPath: "opacity")
+    appear.fromValue = 0.0
+    appear.toValue = 1.0
+    appear.duration = 0.6
+    container.add(appear, forKey: "appear")
+    return container
+}
+
+/// Whether the particle layers of an effect still have their animations.
+private func ilvLoopIsRunning(_ loop: CALayer) -> Bool {
+    guard let first = loop.sublayers?.first else {
+        return true
+    }
+    return first.animation(forKey: "position") != nil
 }
 
 private func ilvLayoutEmitter(_ layer: CAEmitterLayer, effect: IlvChatEffect, size: CGSize) {

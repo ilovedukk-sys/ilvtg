@@ -2646,15 +2646,31 @@ private:
 # Appended to MediaPickerScreen.swift, where it reaches the gallery's private state: the ways to
 # send one picked video as a round video or a voice message (src/MediaPickerUI/IlvPickerConvert.swift).
 PICKER_CONVERSIONS = """
-// ilvtg (1.3): one picked video sent as a round video or as a voice message, offered by the ⋯ menu
-// and by the menu of the send button held down (src/MediaPickerUI/IlvPickerConvert.swift).
+// ilvtg (1.3): one picked video sent as a round video or as a voice message, offered by the ⋯ menu,
+// by the menu of the send button held down and by that menu in the gallery's editors
+// (src/MediaPickerUI/IlvPickerConvert.swift).
 extension MediaPickerScreenImpl {
-    func ilvVideoConversions() -> [IlvPickerConversion] {
-        guard ilvPickerConversionsAvailable, self.preparedCompletion != nil, let selectionContext = self.interaction?.selectionState, selectionContext.count() == 1 else {
+    /// The two ways to send the one picked video or, from an editor, the video on screen when
+    /// nothing else is picked. None for photos, spoilers, paid media or more than one item.
+    func ilvVideoConversions(galleryItem: TGMediaSelectableItem? = nil, dismissGallery: (() -> Void)? = nil) -> [IlvPickerConversion] {
+        guard ilvPickerConversionsAvailable, self.preparedCompletion != nil else {
             return []
         }
+        let selected: [Any] = self.interaction?.selectionState?.selectedItems() ?? []
+        let candidates: [Any]
+        if let galleryItem = galleryItem {
+            for case let item as TGMediaSelectableItem in selected where item.uniqueIdentifier != galleryItem.uniqueIdentifier {
+                return []
+            }
+            candidates = [galleryItem]
+        } else {
+            guard selected.count == 1 else {
+                return []
+            }
+            candidates = selected
+        }
         if let editingContext = self.interaction?.editingState {
-            for case let item as TGMediaEditableItem in selectionContext.selectedItems() {
+            for case let item as TGMediaEditableItem in candidates {
                 if editingContext.spoiler(for: item) {
                     return []
                 }
@@ -2664,7 +2680,7 @@ extension MediaPickerScreenImpl {
             }
         }
         var videoAsset: PHAsset?
-        for case let item as TGMediaAsset in selectionContext.selectedItems() where item.isVideo {
+        for case let item as TGMediaAsset in candidates where item.isVideo {
             videoAsset = item.backingAsset
         }
         guard let asset = videoAsset else {
@@ -2679,7 +2695,11 @@ extension MediaPickerScreenImpl {
             preparedCompletion(true, .single([LegacyAssetPickerEnqueueMessage(message: message, uniqueId: nil, isFile: false)]), 1, false, nil, nil, { _ in
                 return nil
             }, { [weak self] in
-                self?.dismiss(animated: true)
+                if let dismissGallery = dismissGallery {
+                    dismissGallery()
+                } else {
+                    self?.dismiss(animated: true)
+                }
             })
         }
         let present: (ViewController) -> Void = { [weak self] controller in
@@ -2691,6 +2711,34 @@ extension MediaPickerScreenImpl {
             })
         }
     }
+
+    /// The send menu's items for the video on screen in the legacy gallery. `dismiss` closes the
+    /// gallery and the attachment menu once the video is sent.
+    func ilvGallerySendMenuActions(item: TGMediaSelectableItem, dismiss: @escaping () -> Void) -> [IlvSendMenuAction] {
+        return ilvPickerMenuActions(self.ilvVideoConversions(galleryItem: item, dismissGallery: dismiss))
+    }
+
+    /// The same for the chat media editor, which knows the video by its photo library identifier.
+    func ilvGallerySendMenuActions(uniqueId: String, dismiss: @escaping () -> Void) -> [IlvSendMenuAction] {
+        var item: TGMediaSelectableItem?
+        let selected: [Any] = self.interaction?.selectionState?.selectedItems() ?? []
+        for case let selectedItem as TGMediaSelectableItem in selected where selectedItem.uniqueIdentifier == uniqueId {
+            item = selectedItem
+        }
+        if item == nil, let asset = PHAsset.fetchAssets(withLocalIdentifiers: [uniqueId], options: nil).firstObject {
+            item = TGMediaAsset(phAsset: asset)
+        }
+        guard let galleryItem = item else {
+            return []
+        }
+        return self.ilvGallerySendMenuActions(item: galleryItem, dismiss: dismiss)
+    }
+}
+
+private func ilvPickerMenuActions(_ conversions: [IlvPickerConversion]) -> [IlvSendMenuAction] {
+    return conversions.map { conversion -> IlvSendMenuAction in
+        return IlvSendMenuAction(title: conversion.title, systemIcon: conversion.icon, action: conversion.run)
+    }
 }
 
 extension MediaPickerContext: IlvSendMenuSource {
@@ -2698,9 +2746,7 @@ extension MediaPickerContext: IlvSendMenuSource {
         guard let controller = self.controller else {
             return []
         }
-        return controller.ilvVideoConversions().map { conversion -> IlvSendMenuAction in
-            return IlvSendMenuAction(title: conversion.title, systemIcon: conversion.icon, action: conversion.run)
-        }
+        return ilvPickerMenuActions(controller.ilvVideoConversions())
     }
 }
 """
@@ -2781,6 +2827,119 @@ def release_1_3(t: Tree):
            "                        )),\n",
            "                            isMonoforum: strongSelf.presentationInterfaceState.renderedPeer?.peer?.isMonoForum ?? false\n"
            "                        ))),\n")
+    # The gallery's editors (the chat media editor and, behind Telegram's kill switch, the legacy
+    # gallery): holding their send button offers the same two ways for the video on screen, when
+    # nothing else is picked. Both build that menu with makeLegacyMediaPickerSendActionMenuPresenter,
+    # which lists the extra actions first; MediaPickerScreen works them out (picker-conversions).
+    f = "submodules/LegacyMediaPickerUI/Sources/LegacyPaintStickersContext.swift"
+    t.edit("editor-send-menu-param", f,
+           "    presentationData: PresentationData? = nil,\n"
+           "    presentInGlobalOverlay: ((ViewController) -> Void)? = nil\n"
+           ") -> LegacyMediaPickerSendActionMenuPresenter {\n",
+           "    presentationData: PresentationData? = nil,\n"
+           "    ilvExtraActions: @escaping () -> [IlvSendMenuAction] = { [] },\n"
+           "    presentInGlobalOverlay: ((ViewController) -> Void)? = nil\n"
+           ") -> LegacyMediaPickerSendActionMenuPresenter {\n")
+    t.edit("editor-send-menu-items", f,
+           "        var items: [ContextMenuItem] = []\n",
+           "        var items: [ContextMenuItem] = []\n"
+           "        for ilvAction in ilvExtraActions() {\n"
+           "            items.append(.action(ContextMenuActionItem(text: ilvAction.title, icon: { theme in\n"
+           "                return generateTintedImage(image: UIImage(systemName: ilvAction.systemIcon), color: theme.contextMenu.primaryColor)\n"
+           "            }, action: { _, f in\n"
+           "                f(.default)\n"
+           "                ilvAction.action()\n"
+           "            })))\n"
+           "        }\n"
+           "        let ilvExtraCount = items.count\n")
+    t.edit("editor-send-menu-separator", f,
+           "        guard !items.isEmpty else {\n",
+           "        if ilvExtraCount > 0 && items.count > ilvExtraCount {\n"
+           "            items.insert(.separator, at: ilvExtraCount)\n"
+           "        }\n"
+           "        guard !items.isEmpty else {\n")
+    # The legacy gallery asks for the actions of the item on screen when the button is held.
+    f = "submodules/MediaPickerUI/Sources/LegacyMediaPickerGallery.swift"
+    t.edit("legacy-gallery-send-menu-param", f,
+           "    editCover: @escaping (CGSize, @escaping (UIImage) -> Void) -> Void = { _, _ in }\n"
+           ") -> TGModernGalleryController {\n",
+           "    editCover: @escaping (CGSize, @escaping (UIImage) -> Void) -> Void = { _, _ in },\n"
+           "    ilvSendMenuActions: @escaping (TGMediaSelectableItem, @escaping () -> Void) -> [IlvSendMenuAction] = { _, _ in [] }\n"
+           ") -> TGModernGalleryController {\n")
+    t.edit("legacy-gallery-send-menu-presenter", f,
+           "    let paintStickersContext = LegacyPaintStickersContext(context: context)\n"
+           "    paintStickersContext.presentMediaPickerSendActionMenu = makeLegacyMediaPickerSendActionMenuPresenter(context: context, presentationData: presentationData, presentInGlobalOverlay: { [weak legacyController] controller in\n",
+           "    let paintStickersContext = LegacyPaintStickersContext(context: context)\n"
+           "    // ilvtg: set when the send button is held, for the item on screen.\n"
+           "    var ilvCurrentSendMenuActions: [IlvSendMenuAction] = []\n"
+           "    paintStickersContext.presentMediaPickerSendActionMenu = makeLegacyMediaPickerSendActionMenuPresenter(context: context, presentationData: presentationData, ilvExtraActions: { ilvCurrentSendMenuActions }, presentInGlobalOverlay: { [weak legacyController] controller in\n")
+    t.edit("legacy-gallery-send-menu-actions", f,
+           "                    let dismissImpl = { [weak model] in\n"
+           "                        model?.dismiss(true, false)\n"
+           "                        dismissAll()\n"
+           "                    }\n",
+           "                    let dismissImpl = { [weak model] in\n"
+           "                        model?.dismiss(true, false)\n"
+           "                        dismissAll()\n"
+           "                    }\n"
+           "                    ilvCurrentSendMenuActions = ilvSendMenuActions(item.asset, dismissImpl)\n")
+    f = "submodules/MediaPickerUI/Sources/MediaPickerScreen.swift"
+    t.edit("legacy-gallery-send-menu-library", f,
+           "            }, editCover: { [weak self] dimensions, completion in\n"
+           "                self?.controller?.editCover(dimensions, completion)\n"
+           "            })\n",
+           "            }, editCover: { [weak self] dimensions, completion in\n"
+           "                self?.controller?.editCover(dimensions, completion)\n"
+           "            }, ilvSendMenuActions: { [weak self] item, dismiss in\n"
+           "                return self?.controller?.ilvGallerySendMenuActions(item: item, dismiss: dismiss) ?? []\n"
+           "            })\n")
+    t.edit("legacy-gallery-send-menu-selection", f,
+           "            }, editCover: { _, _ in\n"
+           "                \n"
+           "            })\n",
+           "            }, editCover: { _, _ in\n"
+           "                \n"
+           "            }, ilvSendMenuActions: { [weak self] item, dismiss in\n"
+           "                return self?.controller?.ilvGallerySendMenuActions(item: item, dismiss: dismiss) ?? []\n"
+           "            })\n")
+    # The chat media editor: MediaPickerScreen hands the provider over in the gallery parameters,
+    # which reach the editor's gallery configuration; the editor asks it with the item on screen.
+    t.edit("chat-editor-send-menu-callsite", f,
+           "            guard let galleryController = context.sharedContext.makeChatMediaGalleryController(context: context, parameters: parameters) else {\n",
+           "            parameters.ilvSendMenuActions = { [weak self] uniqueId, dismiss in\n"
+           "                return self?.controller?.ilvGallerySendMenuActions(uniqueId: uniqueId, dismiss: dismiss) ?? []\n"
+           "            }\n"
+           "            guard let galleryController = context.sharedContext.makeChatMediaGalleryController(context: context, parameters: parameters) else {\n")
+    t.edit("chat-editor-send-menu-parameters", "submodules/AccountContext/Sources/ChatMediaEditorV2.swift",
+           "    public let hasSendMenu: Bool\n",
+           "    public let hasSendMenu: Bool\n"
+           "    /// ilvtg: more items for the send button's menu, for the item on screen (by its photo\n"
+           "    /// library identifier) and what closes the editor once it is sent.\n"
+           "    public var ilvSendMenuActions: (String, @escaping () -> Void) -> [IlvSendMenuAction] = { _, _ in [] }\n")
+    d = "submodules/TelegramUI/Components/ChatMediaEditorScreen/Sources/"
+    t.edit("chat-editor-send-menu-import", d + "ChatMediaEditorScreenTransition.swift",
+           "import MediaEditorBottomControls\n",
+           "import MediaEditorBottomControls\n"
+           "import AccountContext\n")
+    t.edit("chat-editor-send-menu-configuration", d + "ChatMediaEditorScreenTransition.swift",
+           "    public var hasSendMenu: Bool\n",
+           "    public var hasSendMenu: Bool\n"
+           "    /// ilvtg: ChatMediaGalleryParameters.ilvSendMenuActions.\n"
+           "    public var ilvSendMenuActions: (String, @escaping () -> Void) -> [IlvSendMenuAction] = { _, _ in [] }\n")
+    t.edit("chat-editor-send-menu-gallery-var", d + "ChatMediaEditorLegacyGallery.swift",
+           "    let gallery = ChatMediaEditorGalleryConfiguration(\n",
+           "    var gallery = ChatMediaEditorGalleryConfiguration(\n")
+    t.edit("chat-editor-send-menu-gallery-set", d + "ChatMediaEditorLegacyGallery.swift",
+           "    let getCaptionPanelView = parameters.getCaptionPanelView\n",
+           "    gallery.ilvSendMenuActions = parameters.ilvSendMenuActions\n"
+           "\n"
+           "    let getCaptionPanelView = parameters.getCaptionPanelView\n")
+    t.edit("chat-editor-send-menu-present", d + "ChatMediaEditorScreen.swift",
+           "            let presenter = makeLegacyMediaPickerSendActionMenuPresenter(context: self.context, presentInGlobalOverlay: { [weak controller] menuController in\n",
+           "            let ilvActions: [IlvSendMenuAction] = controller.gallery?.ilvSendMenuActions(self.pageModel.currentItem.uniqueId, { [weak controller] in\n"
+           "                controller?.dismissAfterGallerySend()\n"
+           "            }) ?? []\n"
+           "            let presenter = makeLegacyMediaPickerSendActionMenuPresenter(context: self.context, ilvExtraActions: { ilvActions }, presentInGlobalOverlay: { [weak controller] menuController in\n")
     # Files: a single audio or video file asks whether to send it as a voice message, a round video
     # or a file. The original handling becomes a local function that "as file" calls.
     f = "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift"

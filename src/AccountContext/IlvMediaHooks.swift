@@ -3,6 +3,8 @@
 // cannot import the converters: round videos are made in VideoMessageCameraScreen, where the
 // video message effects live, and voice messages in TelegramUI, which has the Opus encoder.
 // TelegramUI installs both here at launch (ilvInstallMediaHooks, edit "media-hooks-install").
+// IlvSendMenuAction is an item for the send button's menu, here so that the attachment menu, the
+// gallery's editors and their menu (LegacyMediaPickerUI) all see it.
 
 import Foundation
 import AVFoundation
@@ -16,4 +18,19 @@ public enum IlvMediaHooks {
     /// Any sound (an audio file or a video's sound track) turned into a voice message: Opus in
     /// Ogg with a waveform. Nil when there is no sound or it could not be converted.
     public static var makeVoice: ((AccountContext, AVAsset) -> Signal<TelegramMediaFile?, NoError>)?
+}
+
+/// One more item of the send button's menu: "Send as Round Video" or "Send as Voice Message". The
+/// menu closes, then `action` runs.
+public final class IlvSendMenuAction {
+    public let title: String
+    /// An SF Symbol.
+    public let systemIcon: String
+    public let action: () -> Void
+
+    public init(title: String, systemIcon: String, action: @escaping () -> Void) {
+        self.title = title
+        self.systemIcon = systemIcon
+        self.action = action
+    }
 }
