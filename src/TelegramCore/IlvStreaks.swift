@@ -11,8 +11,10 @@
 // transactions of a few hundred messages, so it never holds the database for long. The newest
 // message of a chat, which the row already has, updates today's state at once.
 //
-// When a streak is about to end (yesterday counted, today not yet), a local notification at 20:00
-// reminds about it, if that is enabled.
+// When a streak is about to end (yesterday counted, today not yet), one local notification at
+// 20:00 reminds about it, if that is enabled. It names nobody, since the lock screen shows it: only
+// how many streaks end at midnight. Hidden and locked chats are left out of it. Nothing here leaves
+// the phone; the fake passcode wipes it (`wipe`).
 
 import Foundation
 import Postbox
@@ -74,7 +76,9 @@ public enum IlvStreaks {
         var scanning: Set<Int64> = []
         var rescan: Set<Int64> = []
         var saveScheduled = false
-        var names: [Int64: String] = [:]
+        var reminderSignature = ""
+        /// After the fake passcode's wipe nothing is read or kept again until the app restarts.
+        var frozen = false
     }
     private static let box = Box()
 
@@ -104,6 +108,21 @@ public enum IlvStreaks {
                 }
             }
         }
+        // Reminders of a test build named the person, one per chat.
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: box.states.keys.map { "ilvtg.streak.\($0)" })
+    }
+
+    /// Forgets every streak and the reminder (the fake passcode's wipe; IlvStore's copy goes with
+    /// the "ilvtg.streaks" prefix).
+    static func wipe() {
+        box.lock.lock()
+        box.states = [:]
+        box.rescan = []
+        box.reminderSignature = ""
+        box.loaded = true
+        box.frozen = true
+        box.lock.unlock()
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [reminderIdentifier])
     }
 
     private static func scheduleSave() {
@@ -137,7 +156,10 @@ public enum IlvStreaks {
         var needsScan = false
         box.lock.lock()
         loadIfNeeded()
-        box.names[key] = title
+        if box.frozen {
+            box.lock.unlock()
+            return nil
+        }
         var state = box.states[key] ?? State()
         let previous = state
         if let topTimestamp = topTimestamp {
@@ -154,7 +176,7 @@ public enum IlvStreaks {
         box.lock.unlock()
         let info = IlvStreaks.info(state, today: today)
         if changed {
-            IlvStreaks.updateReminder(peerId: key, name: title, state: state, today: today)
+            IlvStreaks.updateReminder(today: today)
             // The chat's title and the profile follow; the rows ask again and find no change.
             if info != IlvStreaks.info(previous, today: today) {
                 DispatchQueue.main.async {
@@ -179,6 +201,10 @@ public enum IlvStreaks {
         let today = IlvStreaks.today()
         box.lock.lock()
         loadIfNeeded()
+        if box.frozen {
+            box.lock.unlock()
+            return nil
+        }
         let state = box.states[key]
         box.lock.unlock()
         if state == nil || state?.scannedDay != today {
@@ -356,11 +382,15 @@ public enum IlvStreaks {
         state.scannedDay = scan.today
 
         box.lock.lock()
+        if box.frozen {
+            box.scanning.remove(key)
+            box.lock.unlock()
+            return
+        }
         let previous = box.states[key]
         box.states[key] = state
         box.scanning.remove(key)
         let again = box.rescan.remove(key) != nil
-        let name = box.names[key]
         scheduleSave()
         box.lock.unlock()
 
@@ -368,20 +398,53 @@ public enum IlvStreaks {
         if previous.flatMap({ IlvStreaks.info($0, today: today) }) != IlvStreaks.info(state, today: today) {
             NotificationCenter.default.post(name: didChangeNotification, object: nil)
         }
-        IlvStreaks.updateReminder(peerId: key, name: name, state: state, today: today)
+        IlvStreaks.updateReminder(today: today)
         if again {
             IlvStreaks.scan(postbox: postbox, peerId: peerId, topTimestamp: topTimestamp)
         }
     }
 
-    /// A notification at 20:00 today while yesterday counted and today does not yet; removed once
-    /// today counts.
-    private static func updateReminder(peerId: Int64, name: String?, state: State, today: Int) {
-        let identifier = "ilvtg.streak.\(peerId)"
+    private static let reminderIdentifier = "ilvtg.streaks.reminder"
+
+    /// Schedules or removes the reminder again, after its settings changed.
+    public static func refreshReminder() {
+        box.lock.lock()
+        loadIfNeeded()
+        box.reminderSignature = "-"
+        box.lock.unlock()
+        IlvStreaks.updateReminder(today: IlvStreaks.today())
+    }
+
+    /// One notification at 20:00 today while some streak counted yesterday and not today yet;
+    /// removed once none does. It says only how many streaks end and the longest one, never who:
+    /// the lock screen shows it. Hidden and locked chats do not count here.
+    private static func updateReminder(today: Int) {
+        box.lock.lock()
+        let states = box.states
+        box.lock.unlock()
+
+        var atRisk: [Int] = []
+        if IlvStreaks.isEnabled && IlvPrivacy.isEnabled(.streakReminders) {
+            for (key, state) in states where state.count >= minimumShown && state.endDay == today - 1 {
+                let peerId = PeerId(key)
+                if IlvHiddenChats.isHidden(peerId) || IlvChatLock.isLocked(peerId) {
+                    continue
+                }
+                atRisk.append(state.count)
+            }
+        }
+        let signature = atRisk.isEmpty ? "" : "\(today)/\(atRisk.count)/\(atRisk.max() ?? 0)"
+        box.lock.lock()
+        let unchanged = signature == box.reminderSignature
+        box.reminderSignature = signature
+        box.lock.unlock()
+        if unchanged {
+            return
+        }
+
         let center = UNUserNotificationCenter.current()
-        let atRisk = state.count >= minimumShown && state.endDay == today - 1
-        guard atRisk, IlvPrivacy.isEnabled(.streakReminders), IlvStreaks.isEnabled else {
-            center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        guard let longest = atRisk.max() else {
+            center.removePendingNotificationRequests(withIdentifiers: [reminderIdentifier])
             return
         }
         var components = Calendar.current.dateComponents([.year, .month, .day], from: Date())
@@ -392,11 +455,30 @@ public enum IlvStreaks {
         }
         let ru = (Locale.preferredLanguages.first ?? "").hasPrefix("ru")
         let content = UNMutableNotificationContent()
-        let who = name ?? (ru ? "собеседником" : "your friend")
-        content.title = ru ? "Стрик сгорит в полночь 🔥\(state.count)" : "Streak ends at midnight 🔥\(state.count)"
-        content.body = ru ? "Сегодня вы с «\(who)» ещё не переписывались." : "You and \(who) haven't written to each other today."
+        if atRisk.count == 1 {
+            content.title = ru ? "Стрик сгорит в полночь" : "A streak ends at midnight"
+            content.body = ru ? "🔥\(longest): сегодня вы ещё не переписывались." : "🔥\(longest): you haven't written to each other today."
+        } else {
+            content.title = ru ? "Стрики сгорят в полночь" : "Streaks end at midnight"
+            content.body = ru ? "\(atRisk.count) \(ruStreaks(atRisk.count)) — сегодня вы ещё не переписывались, самый длинный 🔥\(longest)." : "\(atRisk.count) streaks: you haven't written to each other today, the longest is 🔥\(longest)."
+        }
         content.sound = .default
         let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-        center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger), withCompletionHandler: nil)
+        center.add(UNNotificationRequest(identifier: reminderIdentifier, content: content, trigger: trigger), withCompletionHandler: nil)
+    }
+
+    private static func ruStreaks(_ n: Int) -> String {
+        let tens = n % 100
+        let ones = n % 10
+        if tens >= 11 && tens <= 14 {
+            return "стриков"
+        }
+        if ones == 1 {
+            return "стрик"
+        }
+        if ones >= 2 && ones <= 4 {
+            return "стрика"
+        }
+        return "стриков"
     }
 }

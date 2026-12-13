@@ -136,8 +136,8 @@ public struct IlvStrings {
     }
     var callRecordingFooter: String {
         return t(
-            "Запись звонков: каждый звонок, личный или групповой, записывается в аудиофайл на этом телефоне — ваш голос и голоса собеседников. Записи никуда не отправляются, не попадают в резервные копии и лежат в «Записях звонков»: оттуда их можно сохранить, отправить или удалить. В некоторых странах записывать разговор без согласия собеседника запрещено; звук-предупреждение (два коротких сигнала в начале) сообщает ему о записи.",
-            "Call recording: every call, private or group, is recorded into an audio file on this phone, your voice and everyone else's. Recordings are sent nowhere, kept out of backups and listed under Call recordings, where you can save, send or delete them. Some countries forbid recording a conversation without the other side's consent; the warning beep (two short tones at the start) tells them about it."
+            "Запись звонков: каждый звонок, личный или групповой, записывается в аудиофайл на этом телефоне — ваш голос и голоса собеседников. Записи никуда не отправляются, лежат во внутренней папке приложения (не видны через Finder и не попадают в резервные копии), зашифрованы, пока телефон заблокирован, и стираются фейк-паролем. Они в «Записях звонков»: оттуда их можно сохранить, отправить или удалить. В некоторых странах записывать разговор без согласия собеседника запрещено; звук-предупреждение (два коротких сигнала в начале) сообщает ему о записи.",
+            "Call recording: every call, private or group, is recorded into an audio file on this phone, your voice and everyone else's. Recordings are sent nowhere, stay in the app's own folder (not visible in Finder, kept out of backups), are encrypted while the phone is locked and are erased by the fake passcode. They are listed under Call recordings, where you can save, send or delete them. Some countries forbid recording a conversation without the other side's consent; the warning beep (two short tones at the start) tells them about it."
         )
     }
     var appearanceHeader: String { return t("ОФОРМЛЕНИЕ", "APPEARANCE") }
@@ -216,8 +216,8 @@ public struct IlvStrings {
     var streaksHeader: String { return t("СТРИКИ", "STREAKS") }
     var streaksFooter: String {
         return t(
-            "Огонёк и число рядом с именем — в списке чатов, в шапке чата и в профиле: сколько дней подряд вы с человеком оба писали друг другу. Видно от 3 дней. Цветной огонёк — сегодня вы уже переписывались, серый — ещё нет, и стрик сгорит в полночь; в 20:00 придёт напоминание. Считается по переписке на этом телефоне, никуда не отправляется и виден только вам.",
-            "A flame and a number next to the name in the chat list, the chat's title and the profile: how many days in a row you and the person both wrote to each other. Shown from 3 days. A colored flame means you already wrote to each other today; a gray one means not yet, and the streak ends at midnight; a reminder comes at 20:00. It is counted from the messages on this phone, sent nowhere and seen only by you."
+            "Огонёк и число рядом с именем — в списке чатов, в шапке чата и в профиле: сколько дней подряд вы с человеком оба писали друг другу. Видно от 3 дней. Цветной огонёк — сегодня вы уже переписывались, серый — ещё нет, и стрик сгорит в полночь; в 20:00 придёт одно напоминание без имён, скрытые и заблокированные чаты в нём не учитываются. Считается по переписке на этом телефоне, никуда не отправляется и виден только вам.",
+            "A flame and a number next to the name in the chat list, the chat's title and the profile: how many days in a row you and the person both wrote to each other. Shown from 3 days. A colored flame means you already wrote to each other today; a gray one means not yet, and the streak ends at midnight; one reminder without names comes at 20:00, leaving out hidden and locked chats. It is counted from the messages on this phone, sent nowhere and seen only by you."
         )
     }
     var newYearHeader: String { return t("НОВОГОДНИЙ РЕЖИМ", "NEW YEAR MODE") }
@@ -352,8 +352,8 @@ public struct IlvStrings {
     var duressDelete: String { return t("Удалить аккаунты навсегда", "Delete accounts permanently") }
     var duressFooter: String {
         return t(
-            "Работает, если включён код-пароль приложения (Конфиденциальность → Код-пароль). Если на экране блокировки ввести фейк-пароль вместо настоящего, приложение откроется уже без аккаунтов: все аккаунты будут завершены на сервере, а данные на устройстве стёрты. В режиме «Удалить навсегда» аккаунты Telegram удаляются безвозвратно вместе со всеми чатами и контактами — восстановить их будет невозможно (для аккаунтов с облачным паролем Telegram может отложить удаление). Фейк-пароль должен отличаться от настоящего.",
-            "Works when the app passcode is on (Privacy → Passcode). Entering the fake passcode on the lock screen instead of the real one opens the app with no accounts: every account is logged out on the server and local data is erased. With \"Delete permanently\" the Telegram accounts are deleted for good with all chats and contacts — they cannot be restored (Telegram may delay deletion for accounts with a cloud password). The fake passcode must differ from the real one."
+            "Работает, если включён код-пароль приложения (Конфиденциальность → Код-пароль). Если на экране блокировки ввести фейк-пароль вместо настоящего, приложение откроется уже без аккаунтов: все аккаунты будут завершены на сервере, а данные на устройстве стёрты, включая стрики и записи звонков. В режиме «Удалить навсегда» аккаунты Telegram удаляются безвозвратно вместе со всеми чатами и контактами — восстановить их будет невозможно (для аккаунтов с облачным паролем Telegram может отложить удаление). Фейк-пароль должен отличаться от настоящего.",
+            "Works when the app passcode is on (Privacy → Passcode). Entering the fake passcode on the lock screen instead of the real one opens the app with no accounts: every account is logged out on the server and local data is erased, streaks and call recordings included. With \"Delete permanently\" the Telegram accounts are deleted for good with all chats and contacts — they cannot be restored (Telegram may delay deletion for accounts with a cloud password). The fake passcode must differ from the real one."
         )
     }
     var duressPromptTitle: String { return t("Фейк-пароль", "Fake passcode") }
@@ -2277,6 +2277,9 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
         }
         if option == .showStreaks {
             NotificationCenter.default.post(name: IlvStreaks.didChangeNotification, object: nil)
+        }
+        if option == .showStreaks || option == .streakReminders {
+            IlvStreaks.refreshReminder()
         }
         NotificationCenter.default.post(name: Notification.Name("ilvtg.settingsChanged"), object: nil)
         refresh()

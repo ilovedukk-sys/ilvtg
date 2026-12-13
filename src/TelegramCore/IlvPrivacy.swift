@@ -1128,8 +1128,8 @@ public enum IlvDuress {
 
 /// Everything ilvtg keeps about people and chats, for the fake passcode: kept deleted messages and
 /// edits, per-chat ghost choices, read marks, locked and hidden chats, templates, filters, the
-/// activity log and tracked people, profile history, the emulated location, chat exports and
-/// "online" alerts. Settings stay, so the app looks as it did.
+/// activity log and tracked people, profile history, the emulated location, chat exports,
+/// "online" alerts, streaks and call recordings. Settings stay, so the app looks as it did.
 func ilvWipePersonalData() {
     IlvDeletedMessages.clearMarks()
     IlvEditHistory.clear()
@@ -1147,7 +1147,8 @@ func ilvWipePersonalData() {
         "ilvtg.tracking.",
         "ilvtg.autoArchive.",
         "ilvtg.location.lat",
-        "ilvtg.location.lon"
+        "ilvtg.location.lon",
+        "ilvtg.streaks"
     ])
     IlvFilter.resetCache()
     IlvHiddenChats.resetCache()
@@ -1155,6 +1156,8 @@ func ilvWipePersonalData() {
     IlvGhostFolders.resetCache()
     IlvTracking.wipe()
     IlvProfileHistory.wipe()
+    IlvStreaks.wipe()
+    IlvCallRecordings.wipe()
     ilvRemoveChatExports()
     UNUserNotificationCenter.current().removeAllDeliveredNotifications()
     UNUserNotificationCenter.current().removeAllPendingNotificationRequests()

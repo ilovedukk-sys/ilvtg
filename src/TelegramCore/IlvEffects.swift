@@ -137,27 +137,50 @@ public extension IlvChatEffect {
     }
 }
 
-/// Call recordings (1.3): AAC files in the app's Documents, kept out of iCloud and computer
-/// backups. The call audio device writes them (IlvCallRecorder); Settings → ilvtg → Calls lists them.
+/// Call recordings (1.3): AAC files in Application Support/ilvtg/call-recordings. Not in Documents,
+/// which iTunes/Finder file sharing would show to a computer, and out of iCloud and computer backups.
+/// Each file is encrypted by iOS while the phone is locked, except one a call is still writing
+/// (`completeUnlessOpen`). The call audio device writes them (IlvCallRecorder); Settings → ilvtg →
+/// Calls lists them; the fake passcode deletes them all (`wipe`).
 public enum IlvCallRecordings {
     public static var directory: URL? {
-        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        return documents.appendingPathComponent("ilvtg-call-recordings", isDirectory: true)
+        return IlvStore.directory?.appendingPathComponent("call-recordings", isDirectory: true)
     }
 
-    /// A new file for a call starting now; its folder is created if needed.
-    public static func newFileURL() -> URL? {
-        guard var directory = IlvCallRecordings.directory else {
+    /// Where a test build of 1.3 kept them.
+    private static var legacyDirectory: URL? {
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("ilvtg-call-recordings", isDirectory: true)
+    }
+
+    /// The folder, created if needed, with recordings of a test build moved in.
+    private static func prepareDirectory() -> URL? {
+        guard let directory = IlvCallRecordings.directory else {
             return nil
         }
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try directory.setResourceValues(values)
-        } catch {
+        let manager = FileManager.default
+        let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUnlessOpen]
+        if !manager.fileExists(atPath: directory.path) {
+            do {
+                try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: protection)
+            } catch {
+                return nil
+            }
+        }
+        if let legacy = IlvCallRecordings.legacyDirectory, manager.fileExists(atPath: legacy.path) {
+            for file in (try? manager.contentsOfDirectory(at: legacy, includingPropertiesForKeys: nil, options: [])) ?? [] {
+                let target = directory.appendingPathComponent(file.lastPathComponent)
+                if (try? manager.moveItem(at: file, to: target)) != nil {
+                    try? manager.setAttributes(protection, ofItemAtPath: target.path)
+                }
+            }
+            try? manager.removeItem(at: legacy)
+        }
+        return directory
+    }
+
+    /// A new file for a call starting now. It takes the folder's protection.
+    public static func newFileURL() -> URL? {
+        guard let directory = IlvCallRecordings.prepareDirectory() else {
             return nil
         }
         let formatter = DateFormatter()
@@ -166,9 +189,19 @@ public enum IlvCallRecordings {
         return directory.appendingPathComponent("call-\(formatter.string(from: Date())).m4a")
     }
 
+    /// Deletes every recording (the fake passcode's wipe).
+    static func wipe() {
+        if let directory = IlvCallRecordings.directory {
+            try? FileManager.default.removeItem(at: directory)
+        }
+        if let legacy = IlvCallRecordings.legacyDirectory {
+            try? FileManager.default.removeItem(at: legacy)
+        }
+    }
+
     /// The recordings, newest first.
     public static func all() -> [URL] {
-        guard let directory = IlvCallRecordings.directory, let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
+        guard let directory = IlvCallRecordings.prepareDirectory(), let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
             return []
         }
         return files.filter { $0.pathExtension == "m4a" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
