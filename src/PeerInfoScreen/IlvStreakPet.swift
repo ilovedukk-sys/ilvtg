@@ -158,7 +158,7 @@ private enum IlvPetCategory: Int, CaseIterable {
         case (.hat, _):
             return (CGPoint(x: 13.0, y: 7.0), 0.5, 0.1)
         case (.face, _):
-            return (CGPoint(x: 12.0, y: 16.6), 0.6, 0.0)
+            return (CGPoint(x: 12.0, y: 17.4), 0.6, 0.0)
         case (.item, "balloon"):
             return (CGPoint(x: 23.5, y: 13.0), 0.36, 0.15)
         case (.item, _):
@@ -171,15 +171,54 @@ private enum IlvPetCategory: Int, CaseIterable {
 
 // MARK: - The flame
 
-/// The big flame with a face, and what it wears. It breathes and blinks unless Reduce Motion is
-/// on; asleep, with closed eyes, while today does not count yet.
+/// An ellipse around a center, in the pet's 24 × 28 box.
+private func ilvOval(_ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat, _ unit: CGFloat) -> CGRect {
+    return CGRect(x: (x - rx) * unit, y: (y - ry) * unit, width: rx * 2.0 * unit, height: ry * 2.0 * unit)
+}
+
+private func ilvRGB(_ value: UInt32, alpha: CGFloat = 1.0) -> UIColor {
+    return UIColor(red: CGFloat((value >> 16) & 0xff) / 255.0, green: CGFloat((value >> 8) & 0xff) / 255.0, blue: CGFloat(value & 0xff) / 255.0, alpha: alpha)
+}
+
+private func ilvDarker(_ color: UIColor, _ factor: CGFloat) -> UIColor {
+    var red: CGFloat = 0.0
+    var green: CGFloat = 0.0
+    var blue: CGFloat = 0.0
+    var alpha: CGFloat = 0.0
+    if !color.getRed(&red, green: &green, blue: &blue, alpha: &alpha) {
+        return color
+    }
+    return UIColor(red: red * factor, green: green * factor, blue: blue * factor, alpha: alpha)
+}
+
+/// The pet's round body with a flame on top and a small tongue of flame on the left, in a 24 × 28
+/// box; the feet stand a little below it.
+private func ilvPetBodyPath(_ unit: CGFloat) -> UIBezierPath {
+    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        return CGPoint(x: x * unit, y: y * unit)
+    }
+    let path = UIBezierPath()
+    path.move(to: p(12.0, 27.0))
+    path.addCurve(to: p(3.4, 19.2), controlPoint1: p(6.6, 27.0), controlPoint2: p(3.4, 23.6))
+    path.addCurve(to: p(5.8, 10.6), controlPoint1: p(3.4, 15.8), controlPoint2: p(4.4, 13.0))
+    path.addCurve(to: p(8.3, 12.9), controlPoint1: p(6.1, 11.9), controlPoint2: p(7.0, 12.8))
+    path.addCurve(to: p(14.6, 3.0), controlPoint1: p(8.4, 9.2), controlPoint2: p(10.6, 5.8))
+    path.addCurve(to: p(16.6, 9.6), controlPoint1: p(14.2, 5.4), controlPoint2: p(15.0, 7.6))
+    path.addCurve(to: p(20.6, 19.2), controlPoint1: p(19.0, 12.4), controlPoint2: p(20.6, 15.2))
+    path.addCurve(to: p(12.0, 27.0), controlPoint1: p(20.6, 23.6), controlPoint2: p(17.4, 27.0))
+    path.close()
+    return path
+}
+
+/// The pet: a round little flame with arms, legs and a face, shaded so it looks soft and round,
+/// and what it wears. It breathes and blinks unless Reduce Motion is on; asleep, with closed eyes,
+/// while today does not count yet. All of it is drawn here, in the chosen colors.
 private final class IlvFlamePetView: UIView {
-    private let shadowView = UIView()
+    private let shadowLayer = CAGradientLayer()
     private let bodyView = UIView()
-    private let outerGradient = CAGradientLayer()
-    private let outerMask = CAShapeLayer()
-    private let coreGradient = CAGradientLayer()
-    private let coreMask = CAShapeLayer()
+    private let limbsLayer = CALayer()
+    private let fillLayer = CALayer()
+    private let fillMask = CAShapeLayer()
     private let faceLayer = CALayer()
     private var eyeLayers: [CALayer] = []
     private let sleepLabel = UILabel()
@@ -192,13 +231,15 @@ private final class IlvFlamePetView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.isUserInteractionEnabled = false
-        self.shadowView.backgroundColor = UIColor(white: 0.0, alpha: 0.12)
-        self.addSubview(self.shadowView)
+        self.shadowLayer.type = .radial
+        self.shadowLayer.colors = [UIColor(white: 0.0, alpha: 0.32).cgColor, UIColor(white: 0.0, alpha: 0.0).cgColor]
+        self.shadowLayer.startPoint = CGPoint(x: 0.5, y: 0.5)
+        self.shadowLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
+        self.layer.addSublayer(self.shadowLayer)
         self.addSubview(self.bodyView)
-        self.outerGradient.mask = self.outerMask
-        self.coreGradient.mask = self.coreMask
-        self.bodyView.layer.addSublayer(self.outerGradient)
-        self.bodyView.layer.addSublayer(self.coreGradient)
+        self.fillLayer.mask = self.fillMask
+        self.bodyView.layer.addSublayer(self.limbsLayer)
+        self.bodyView.layer.addSublayer(self.fillLayer)
         self.bodyView.layer.addSublayer(self.faceLayer)
         for category in [IlvPetCategory.item, .face, .hat] {
             let label = UILabel()
@@ -254,40 +295,27 @@ private final class IlvFlamePetView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
-        // The flame keeps its 24 × 28 proportions, standing on the bottom with room for a hat.
+        // The pet keeps its 24 × 28 proportions, standing on its feet at the bottom with room for
+        // a hat.
         let height = min(size.height * 0.8, size.width * 0.62 * 28.0 / 24.0)
         let width = height * 24.0 / 28.0
-        let bodyFrame = CGRect(x: floor((size.width - width) / 2.0), y: size.height - height - 14.0, width: width, height: height)
+        let unit = width / 24.0
+        let bodyFrame = CGRect(x: floor((size.width - width) / 2.0), y: floor(size.height - height - 2.0 * unit), width: width, height: height)
         self.bodyView.layer.removeAllAnimations()
         self.bodyView.transform = .identity
         // Breathing scales it from its feet.
         self.bodyView.layer.anchorPoint = CGPoint(x: 0.5, y: 1.0)
         self.bodyView.frame = bodyFrame
-        let unit = width / 24.0
-        let scale = CGAffineTransform(scaleX: unit, y: height / 28.0)
-
-        self.shadowView.frame = CGRect(x: bodyFrame.midX - width * 0.32, y: bodyFrame.maxY - 6.0, width: width * 0.64, height: 14.0)
-        self.shadowView.layer.cornerRadius = 7.0
+        self.shadowLayer.frame = CGRect(x: bodyFrame.minX + 5.5 * unit, y: bodyFrame.minY + 28.1 * unit, width: 13.0 * unit, height: 1.8 * unit)
 
         let palette = IlvStreakBadge.Palette(rawValue: self.pet.color) ?? .classic
         let colors = IlvStreakBadge.colors(palette)
-        let (outer, core) = IlvStreakBadge.flamePaths()
-        outer.apply(scale)
-        core.apply(scale)
         let bounds = CGRect(origin: CGPoint(), size: bodyFrame.size)
-        self.outerGradient.frame = bounds
-        self.outerGradient.colors = colors.outer.map { $0.cgColor }
-        self.outerGradient.locations = colors.outerLocations.map { NSNumber(value: Double($0)) }
-        self.outerMask.frame = bounds
-        self.outerMask.path = outer.cgPath
-        self.coreGradient.frame = bounds
-        self.coreGradient.colors = colors.core.map { $0.cgColor }
-        self.coreGradient.startPoint = CGPoint(x: 0.5, y: 14.3 / 28.0)
-        self.coreGradient.endPoint = CGPoint(x: 0.5, y: 1.0)
-        self.coreMask.frame = bounds
-        self.coreMask.path = core.cgPath
-
-        self.buildFace(unit: unit, size: bodyFrame.size)
+        let limbColor = ilvDarker(colors.outer[colors.outer.count / 2], 0.9)
+        let ink = ilvDarker(colors.outer[0], 0.5)
+        self.buildLimbs(unit: unit, bounds: bounds, color: limbColor.cgColor)
+        self.buildFill(unit: unit, bounds: bounds, colors: colors)
+        self.buildFace(unit: unit, bounds: bounds, ink: ink)
 
         for (category, label) in self.accessoryLabels {
             let id = category.value(self.pet)
@@ -318,83 +346,205 @@ private final class IlvFlamePetView: UIView {
         self.startAnimations()
     }
 
-    /// Eyes, cheeks and a smile, in the flame's box.
-    private func buildFace(unit: CGFloat, size: CGSize) {
-        self.faceLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
-        self.faceLayer.frame = CGRect(origin: CGPoint(), size: size)
-        self.eyeLayers = []
-        let dark = UIColor(red: 0.27, green: 0.12, blue: 0.08, alpha: 1.0).cgColor
-        let vertical = size.height / 28.0
+    /// Arms and legs, behind the body.
+    private func buildLimbs(unit: CGFloat, bounds: CGRect, color: CGColor) {
+        self.limbsLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
+        self.limbsLayer.frame = bounds
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            return CGPoint(x: x * unit, y: y * unit)
+        }
+        func add(_ path: UIBezierPath, fill: CGColor?, lineWidth: CGFloat) {
+            let layer = CAShapeLayer()
+            layer.frame = bounds
+            layer.path = path.cgPath
+            layer.fillColor = fill ?? UIColor.clear.cgColor
+            layer.strokeColor = fill == nil ? color : nil
+            layer.lineWidth = lineWidth * unit
+            layer.lineCap = .round
+            self.limbsLayer.addSublayer(layer)
+        }
+        for side in [-1.0, 1.0] as [CGFloat] {
+            // An arm hanging down, with a round hand.
+            let arm = UIBezierPath()
+            arm.move(to: p(12.0 + side * 7.4, 19.6))
+            arm.addQuadCurve(to: p(12.0 + side * 9.7, 23.0), controlPoint: p(12.0 + side * 9.4, 21.0))
+            add(arm, fill: nil, lineWidth: 1.7)
+            add(UIBezierPath(ovalIn: ilvOval(12.0 + side * 9.7, 23.1, 1.05, 1.05, unit)), fill: color, lineWidth: 0.0)
+            // A short leg and a foot, with a little shine on the toe.
+            let x = 12.0 + side * 2.6
+            let leg = UIBezierPath()
+            leg.move(to: p(x, 25.0))
+            leg.addLine(to: p(x, 28.0))
+            add(leg, fill: nil, lineWidth: 2.1)
+            add(UIBezierPath(ovalIn: ilvOval(x + side * 0.35, 28.6, 1.55, 0.85, unit)), fill: color, lineWidth: 0.0)
+            add(UIBezierPath(ovalIn: ilvOval(x + side * 0.6, 28.35, 0.7, 0.3, unit)), fill: UIColor(white: 1.0, alpha: 0.25).cgColor, lineWidth: 0.0)
+        }
+    }
 
-        // Solid dark ovals with two highlights, the usual cute look; no whites, so the pet never
-        // looks cross-eyed whatever its size.
-        let eyeColor = UIColor(red: 0.14, green: 0.06, blue: 0.05, alpha: 1.0).cgColor
-        let eyeSize = CGSize(width: 2.6 * unit, height: 3.4 * unit)
-        for x in [9.2, 14.8] as [CGFloat] {
+    /// The body: its colors from top to bottom, a light belly, darker edges and a shine on the
+    /// upper left, so it looks round.
+    private func buildFill(unit: CGFloat, bounds: CGRect, colors: IlvStreakBadge.Colors) {
+        self.fillLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
+        self.fillLayer.frame = bounds
+        self.fillMask.frame = bounds
+        self.fillMask.path = ilvPetBodyPath(unit).cgPath
+
+        let base = CAGradientLayer()
+        base.frame = bounds
+        base.colors = colors.outer.map { $0.cgColor }
+        base.locations = colors.outerLocations.map { NSNumber(value: Double($0)) }
+        self.fillLayer.addSublayer(base)
+
+        let core = colors.core[0]
+        let belly = CAGradientLayer()
+        belly.type = .radial
+        belly.frame = bounds
+        belly.colors = [core.cgColor, core.withAlphaComponent(0.55).cgColor, core.withAlphaComponent(0.0).cgColor]
+        belly.locations = [NSNumber(value: 0.0), NSNumber(value: 0.55), NSNumber(value: 1.0)]
+        belly.startPoint = CGPoint(x: 0.5, y: 0.7)
+        belly.endPoint = CGPoint(x: 0.9, y: 1.1)
+        self.fillLayer.addSublayer(belly)
+
+        // The whole body is well inside this ellipse, so its edge never shows.
+        let shade = CAGradientLayer()
+        shade.type = .radial
+        shade.frame = bounds
+        shade.colors = [UIColor(white: 0.0, alpha: 0.0).cgColor, UIColor(white: 0.0, alpha: 0.0).cgColor, UIColor(white: 0.0, alpha: 0.2).cgColor]
+        shade.locations = [NSNumber(value: 0.0), NSNumber(value: 0.6), NSNumber(value: 1.0)]
+        shade.startPoint = CGPoint(x: 0.42, y: 0.58)
+        shade.endPoint = CGPoint(x: 1.02, y: 1.18)
+        self.fillLayer.addSublayer(shade)
+
+        let tilt = CATransform3DMakeRotation(-0.31, 0.0, 0.0, 1.0)
+        let gloss = CAGradientLayer()
+        gloss.type = .radial
+        gloss.bounds = CGRect(x: 0.0, y: 0.0, width: 3.8 * unit, height: 6.4 * unit)
+        gloss.position = CGPoint(x: 7.0 * unit, y: 15.8 * unit)
+        gloss.transform = tilt
+        gloss.colors = [UIColor(white: 1.0, alpha: 0.7).cgColor, UIColor(white: 1.0, alpha: 0.0).cgColor]
+        gloss.startPoint = CGPoint(x: 0.5, y: 0.5)
+        gloss.endPoint = CGPoint(x: 1.0, y: 1.0)
+        self.fillLayer.addSublayer(gloss)
+
+        let sparkle = CAShapeLayer()
+        sparkle.bounds = CGRect(x: 0.0, y: 0.0, width: 0.9 * unit, height: 1.3 * unit)
+        sparkle.position = CGPoint(x: 6.4 * unit, y: 14.6 * unit)
+        sparkle.transform = tilt
+        sparkle.path = UIBezierPath(ovalIn: sparkle.bounds).cgPath
+        sparkle.fillColor = UIColor(white: 1.0, alpha: 0.75).cgColor
+        self.fillLayer.addSublayer(sparkle)
+    }
+
+    /// Cheeks, brows, eyes and mouth.
+    private func buildFace(unit: CGFloat, bounds: CGRect, ink: UIColor) {
+        self.faceLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
+        self.faceLayer.frame = bounds
+        self.eyeLayers = []
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            return CGPoint(x: x * unit, y: y * unit)
+        }
+        func shape(_ path: UIBezierPath, frame: CGRect, fill: CGColor?, stroke: CGColor?, lineWidth: CGFloat) -> CAShapeLayer {
+            let layer = CAShapeLayer()
+            layer.frame = frame
+            layer.path = path.cgPath
+            layer.fillColor = fill ?? UIColor.clear.cgColor
+            layer.strokeColor = stroke
+            layer.lineWidth = lineWidth * unit
+            layer.lineCap = .round
+            layer.lineJoin = .round
+            return layer
+        }
+
+        for x in [6.6, 17.4] as [CGFloat] {
+            let cheek = CAGradientLayer()
+            cheek.type = .radial
+            cheek.frame = ilvOval(x, 21.0, 1.7, 1.1, unit)
+            cheek.colors = [ilvRGB(0xFF4F7A, alpha: 0.55).cgColor, ilvRGB(0xFF4F7A, alpha: 0.0).cgColor]
+            cheek.startPoint = CGPoint(x: 0.5, y: 0.5)
+            cheek.endPoint = CGPoint(x: 1.0, y: 1.0)
+            self.faceLayer.addSublayer(cheek)
+        }
+
+        // Brows, a little higher at the inner ends: friendly, not cross.
+        for side in [-1.0, 1.0] as [CGFloat] {
+            let brow = UIBezierPath()
+            brow.move(to: p(12.0 + side * 4.1, 13.9))
+            brow.addQuadCurve(to: p(12.0 + side * 1.3, 13.5), controlPoint: p(12.0 + side * 2.7, 12.7))
+            self.faceLayer.addSublayer(shape(brow, frame: bounds, fill: nil, stroke: ink.cgColor, lineWidth: 0.75))
+        }
+
+        // Each eye in its own box, 4.4 × 5.1 units around its middle, so it can blink.
+        let eyeBox = CGRect(x: 0.0, y: 0.0, width: 4.4 * unit, height: 5.1 * unit)
+        func inEye(_ dx: CGFloat, _ dy: CGFloat, _ rx: CGFloat, _ ry: CGFloat) -> CGRect {
+            return ilvOval(2.2 + dx, 2.55 + dy, rx, ry, unit)
+        }
+        for side in [-1.0, 1.0] as [CGFloat] {
             let eye = CALayer()
-            eye.bounds = CGRect(origin: CGPoint(), size: eyeSize)
-            eye.position = CGPoint(x: x * unit, y: 16.4 * vertical)
+            eye.bounds = eyeBox
+            eye.position = p(12.0 + side * 2.5, 17.4)
             if self.isAwake {
-                let iris = CAShapeLayer()
-                iris.path = UIBezierPath(ovalIn: eye.bounds).cgPath
-                iris.fillColor = eyeColor
+                let whiteMask = CAShapeLayer()
+                whiteMask.frame = eyeBox
+                whiteMask.path = UIBezierPath(ovalIn: eyeBox).cgPath
+                let white = CAGradientLayer()
+                white.frame = eyeBox
+                white.colors = [ilvRGB(0xE6DDEB).cgColor, UIColor.white.cgColor]
+                white.locations = [NSNumber(value: 0.0), NSNumber(value: 0.45)]
+                white.mask = whiteMask
+                eye.addSublayer(white)
+                eye.addSublayer(shape(UIBezierPath(ovalIn: eyeBox), frame: eyeBox, fill: nil, stroke: ink.withAlphaComponent(0.35).cgColor, lineWidth: 0.15))
+
+                // Looking a little inwards, at you.
+                let inward = -side * 0.25
+                let irisFrame = inEye(inward, 0.5, 1.55, 1.7)
+                let irisBox = CGRect(origin: CGPoint(), size: irisFrame.size)
+                let irisMask = CAShapeLayer()
+                irisMask.frame = irisBox
+                irisMask.path = UIBezierPath(ovalIn: irisBox).cgPath
+                let iris = CAGradientLayer()
+                iris.type = .radial
+                iris.frame = irisFrame
+                // Wide enough to cover the whole iris; the outer stops keep its dark rim.
+                iris.colors = [ilvRGB(0xC98A45).cgColor, ilvRGB(0x7A3E17).cgColor, ilvRGB(0x3A1608).cgColor, ilvRGB(0x3A1608).cgColor]
+                iris.locations = [NSNumber(value: 0.0), NSNumber(value: 0.465), NSNumber(value: 0.846), NSNumber(value: 1.0)]
+                iris.startPoint = CGPoint(x: 0.5, y: 0.62)
+                iris.endPoint = CGPoint(x: 1.15, y: 1.27)
+                iris.mask = irisMask
                 eye.addSublayer(iris)
-                let big = eyeSize.width * 0.44
-                let small = eyeSize.width * 0.2
-                for rect in [
-                    CGRect(x: eyeSize.width * 0.46, y: eyeSize.height * 0.12, width: big, height: big),
-                    CGRect(x: eyeSize.width * 0.2, y: eyeSize.height * 0.62, width: small, height: small)
-                ] {
-                    let shine = CAShapeLayer()
-                    shine.path = UIBezierPath(ovalIn: rect).cgPath
-                    shine.fillColor = UIColor.white.cgColor
-                    eye.addSublayer(shine)
-                }
+
+                eye.addSublayer(shape(UIBezierPath(ovalIn: inEye(inward, 0.6, 0.85, 0.92)), frame: eyeBox, fill: ilvRGB(0x140603).cgColor, stroke: nil, lineWidth: 0.0))
+                eye.addSublayer(shape(UIBezierPath(ovalIn: inEye(inward - 0.55, -0.15, 0.5, 0.55)), frame: eyeBox, fill: UIColor.white.cgColor, stroke: nil, lineWidth: 0.0))
+                eye.addSublayer(shape(UIBezierPath(ovalIn: inEye(inward + 0.6, 1.35, 0.2, 0.2)), frame: eyeBox, fill: UIColor(white: 1.0, alpha: 0.9).cgColor, stroke: nil, lineWidth: 0.0))
             } else {
                 // Asleep: closed eyes, curved down.
-                let lid = CAShapeLayer()
-                let path = UIBezierPath()
-                let middle = eyeSize.height * 0.5
-                path.move(to: CGPoint(x: 0.0, y: middle))
-                path.addQuadCurve(to: CGPoint(x: eyeSize.width, y: middle), controlPoint: CGPoint(x: eyeSize.width * 0.5, y: middle + eyeSize.width * 0.6))
-                lid.path = path.cgPath
-                lid.strokeColor = eyeColor
-                lid.fillColor = UIColor.clear.cgColor
-                lid.lineWidth = max(2.0, unit * 0.55)
-                lid.lineCap = .round
-                eye.addSublayer(lid)
+                let lid = UIBezierPath()
+                lid.move(to: CGPoint(x: 0.7 * unit, y: 2.75 * unit))
+                lid.addQuadCurve(to: CGPoint(x: 3.7 * unit, y: 2.75 * unit), controlPoint: CGPoint(x: 2.2 * unit, y: 4.35 * unit))
+                eye.addSublayer(shape(lid, frame: eyeBox, fill: nil, stroke: ink.cgColor, lineWidth: 0.6))
             }
             self.faceLayer.addSublayer(eye)
             self.eyeLayers.append(eye)
         }
 
-        for x in [6.4, 17.6] as [CGFloat] {
-            let cheek = CAShapeLayer()
-            let rect = CGRect(x: x * unit - 1.5 * unit, y: 19.6 * vertical - 0.9 * unit, width: 3.0 * unit, height: 1.8 * unit)
-            cheek.path = UIBezierPath(ovalIn: rect).cgPath
-            cheek.fillColor = UIColor(red: 1.0, green: 0.45, blue: 0.55, alpha: 0.45).cgColor
-            self.faceLayer.addSublayer(cheek)
-        }
-
-        let mouth = CAShapeLayer()
-        let path = UIBezierPath()
+        let mouthColor = ilvRGB(0x5B1219).cgColor
         if self.isAwake {
-            path.move(to: CGPoint(x: 10.0 * unit, y: 20.4 * vertical))
-            path.addQuadCurve(to: CGPoint(x: 14.0 * unit, y: 20.4 * vertical), controlPoint: CGPoint(x: 12.0 * unit, y: 23.4 * vertical))
-            path.close()
-            mouth.fillColor = dark
-            mouth.strokeColor = dark
+            // Open and smiling, with the tongue showing.
+            let mouth = UIBezierPath()
+            mouth.move(to: p(10.0, 21.2))
+            mouth.addQuadCurve(to: p(14.0, 21.2), controlPoint: p(12.0, 21.7))
+            mouth.addCurve(to: p(12.0, 24.4), controlPoint1: p(14.1, 23.2), controlPoint2: p(13.1, 24.4))
+            mouth.addCurve(to: p(10.0, 21.2), controlPoint1: p(10.9, 24.4), controlPoint2: p(9.9, 23.2))
+            mouth.close()
+            self.faceLayer.addSublayer(shape(mouth, frame: bounds, fill: mouthColor, stroke: mouthColor, lineWidth: 0.25))
+            let tongueMask = CAShapeLayer()
+            tongueMask.frame = bounds
+            tongueMask.path = mouth.cgPath
+            let tongue = shape(UIBezierPath(ovalIn: ilvOval(12.3, 24.0, 1.35, 1.0, unit)), frame: bounds, fill: ilvRGB(0xFF6B84).cgColor, stroke: nil, lineWidth: 0.0)
+            tongue.mask = tongueMask
+            self.faceLayer.addSublayer(tongue)
         } else {
-            path.move(to: CGPoint(x: 11.0 * unit, y: 21.0 * vertical))
-            path.addQuadCurve(to: CGPoint(x: 13.0 * unit, y: 21.0 * vertical), controlPoint: CGPoint(x: 12.0 * unit, y: 21.8 * vertical))
-            mouth.fillColor = UIColor.clear.cgColor
-            mouth.strokeColor = dark
+            self.faceLayer.addSublayer(shape(UIBezierPath(ovalIn: ilvOval(12.0, 22.4, 0.55, 0.65, unit)), frame: bounds, fill: mouthColor, stroke: nil, lineWidth: 0.0))
         }
-        mouth.path = path.cgPath
-        mouth.lineWidth = max(1.5, unit * 0.4)
-        mouth.lineCap = .round
-        mouth.lineJoin = .round
-        self.faceLayer.addSublayer(mouth)
     }
 
     private func paced(_ animation: CAAnimation) {
