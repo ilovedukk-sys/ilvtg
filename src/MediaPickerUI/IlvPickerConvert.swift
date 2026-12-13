@@ -1,8 +1,10 @@
-// ilvtg — "Send as round video" and "Send sound as voice message" in the gallery's ⋯ menu when
-// one video is selected (1.3). Copied into submodules/MediaPickerUI/Sources/ by ci/prepare.py;
-// MediaPickerScreen adds the two items (edit "picker-round-video"). The conversion runs through
-// IlvMediaHooks (AccountContext), and the finished file goes to the chat through the gallery's
-// prepared-messages path, which keeps the reply, the topic and paid-message checks.
+// ilvtg — "Send as round video" and "Send sound as voice message" when one video is selected in
+// the gallery (1.3): in its ⋯ menu and in the menu of the send button held down. Copied into
+// submodules/MediaPickerUI/Sources/ by ci/prepare.py. MediaPickerScreen works out the two ways
+// (`ilvVideoConversions`, appended by edit "picker-conversions") and lists them (edits
+// "picker-round-video" and "picker-send-menu-source"). The conversion runs through IlvMediaHooks
+// (AccountContext), and the finished file goes to the chat through the gallery's prepared-messages
+// path, which keeps the reply, the topic and paid-message checks.
 
 import Foundation
 import UIKit
@@ -19,9 +21,24 @@ func ilvPickerText(_ ru: String, _ en: String) -> String {
     return (Locale.preferredLanguages.first ?? "").hasPrefix("ru") ? ru : en
 }
 
-/// Whether the ⋯ menu can offer the conversions: TelegramUI installed them.
+/// Whether the gallery can offer the conversions: TelegramUI installed them.
 var ilvPickerConversionsAvailable: Bool {
     return IlvMediaHooks.makeRoundVideo != nil && IlvMediaHooks.makeVoice != nil
+}
+
+/// One way to send the picked video: its menu title, an SF Symbol and what it does.
+struct IlvPickerConversion {
+    let title: String
+    let icon: String
+    let run: () -> Void
+
+    static func title(round: Bool) -> String {
+        return round ? ilvPickerText("Отправить как кружок", "Send as Round Video") : ilvPickerText("Отправить как голосовое", "Send as Voice Message")
+    }
+
+    static func icon(round: Bool) -> String {
+        return round ? "video.circle" : "waveform"
+    }
 }
 
 /// Loads the picked video (from iCloud if needed), converts it and hands the file to `send` on the

@@ -136,7 +136,7 @@ public enum IlvPrivacyOption: String, CaseIterable {
     case ignoreAllRestrictions
     /// Media marked 18+ is shown without the blur, and the age check before such chats is skipped.
     case showSensitiveContent
-    /// 🔥 and the number of days in a row on which both of you wrote, in the chat list.
+    /// A flame and the number of days in a row on which both of you wrote, next to the name.
     case showStreaks
     /// A notification at 20:00 when a streak would end at midnight.
     case streakReminders

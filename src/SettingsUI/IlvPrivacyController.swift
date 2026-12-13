@@ -216,8 +216,8 @@ public struct IlvStrings {
     var streaksHeader: String { return t("СТРИКИ", "STREAKS") }
     var streaksFooter: String {
         return t(
-            "Огонёк и число рядом с именем в списке чатов — сколько дней подряд вы с человеком оба писали друг другу. Видно от 3 дней. Если вчера стрик продлился, а сегодня ещё нет, вечером рядом появятся песочные часы ⏳, а в 20:00 придёт напоминание. Стрик сгорает, если за день кто-то из вас не написал. Считается по переписке на этом телефоне, никуда не отправляется и виден только вам.",
-            "A flame and a number next to the name in the chat list: how many days in a row you and the person both wrote to each other. Shown from 3 days. If the streak went on yesterday but not yet today, an hourglass ⏳ appears in the evening and a reminder comes at 20:00. A streak ends when one of you didn't write for a day. It is counted from the messages on this phone, sent nowhere and seen only by you."
+            "Огонёк и число рядом с именем — в списке чатов, в шапке чата и в профиле: сколько дней подряд вы с человеком оба писали друг другу. Видно от 3 дней. Цветной огонёк — сегодня вы уже переписывались, серый — ещё нет, и стрик сгорит в полночь; в 20:00 придёт напоминание. Считается по переписке на этом телефоне, никуда не отправляется и виден только вам.",
+            "A flame and a number next to the name in the chat list, the chat's title and the profile: how many days in a row you and the person both wrote to each other. Shown from 3 days. A colored flame means you already wrote to each other today; a gray one means not yet, and the streak ends at midnight; a reminder comes at 20:00. It is counted from the messages on this phone, sent nowhere and seen only by you."
         )
     }
     var newYearHeader: String { return t("НОВОГОДНИЙ РЕЖИМ", "NEW YEAR MODE") }

@@ -9,6 +9,11 @@
 // Low Power Mode and with Reduce Motion. It starts already in full swing: the particles a running
 // effect has on screen appear all over it at once, as ordinary layers that cross the screen once,
 // instead of waiting for the emitter's first particles to arrive from the edge.
+//
+// iOS starts an emitter over, with no particles, when its layer comes back on screen: after the
+// app returns from the background or the screen is unlocked, and when a chat comes back into its
+// window. The effect is then started again, already in full swing, instead of falling from the top
+// edge only.
 
 import Foundation
 import UIKit
@@ -32,15 +37,20 @@ final class IlvChatEffectNode: ASDisplayNode {
         super.didLoad()
         self.view.isUserInteractionEnabled = false
         self.renderer = IlvEffectRenderer(host: self.layer)
-        self.observer = IlvEffectObserver(handler: { [weak self] in
+        self.observer = IlvEffectObserver(handler: { [weak self] restart in
+            if restart {
+                self?.renderer?.restart()
+            }
             self?.refresh()
         })
         self.refresh()
     }
 
-    /// The settings are read again whenever the chat comes back on screen.
+    /// The settings are read again whenever the chat comes back on screen, and the effect starts
+    /// again in full swing.
     override func didEnterHierarchy() {
         super.didEnterHierarchy()
+        self.renderer?.restart()
         self.refresh()
     }
 
@@ -68,7 +78,10 @@ final class IlvAppEffectView: UIView {
         self.backgroundColor = .clear
         self.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         self.renderer = IlvEffectRenderer(host: self.layer)
-        self.observer = IlvEffectObserver(handler: { [weak self] in
+        self.observer = IlvEffectObserver(handler: { [weak self] restart in
+            if restart {
+                self?.renderer?.restart()
+            }
             self?.refresh()
         })
     }
@@ -88,6 +101,9 @@ final class IlvAppEffectView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if self.window != nil {
+            self.renderer?.restart()
+        }
         self.refresh()
     }
 
@@ -106,11 +122,12 @@ func ilvAttachAppEffects(to containerView: UIView) {
 }
 
 /// Calls the handler on the main queue whenever the visible effect may change: its settings,
-/// Low Power Mode or Reduce Motion.
+/// Low Power Mode or Reduce Motion. With true when the app comes back from the background, where
+/// the effect has to start again.
 private final class IlvEffectObserver {
     private var observers: [NSObjectProtocol] = []
 
-    init(handler: @escaping () -> Void) {
+    init(handler: @escaping (Bool) -> Void) {
         let names: [Notification.Name] = [
             IlvChatEffect.didChangeNotification,
             .NSProcessInfoPowerStateDidChange,
@@ -118,9 +135,12 @@ private final class IlvEffectObserver {
         ]
         for name in names {
             self.observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main, using: { _ in
-                handler()
+                handler(false)
             }))
         }
+        self.observers.append(NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main, using: { _ in
+            handler(true)
+        }))
     }
 
     deinit {
@@ -140,6 +160,11 @@ private final class IlvEffectRenderer {
 
     init(host: CALayer) {
         self.host = host
+    }
+
+    /// The next update builds the effect again, with the particles already on screen.
+    func restart() {
+        self.configuration = ""
     }
 
     func update(effect requested: IlvChatEffect, size: CGSize) {

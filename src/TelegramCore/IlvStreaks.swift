@@ -1,8 +1,9 @@
-// ilvtg — streaks with friends (1.3): 🔥 and the number of days in a row on which you and the
-// other person both wrote, next to the name in the chat list. Copied into
-// submodules/TelegramCore/Sources/ by ci/prepare.py. ChatListItem asks `shown` while laying out a
-// private chat (edit "streak-title") and lays its rows out again on `didChangeNotification`
-// (edits "streak-observer*").
+// ilvtg — streaks with friends (1.3): a flame and the number of days in a row on which you and
+// the other person both wrote, next to the name in the chat list, the chat's title and the profile
+// (drawn by IlvStreakBadge in Display: in color once today counts, gray while it does not yet).
+// Copied into submodules/TelegramCore/Sources/ by ci/prepare.py. ChatListItem asks `shown` while
+// laying out a private chat (edit "streak-title"); the chat's title and the profile ask `info`
+// (edits "streak-chat-title-*" and "streak-profile-*"). They update on `didChangeNotification`.
 //
 // The count comes from the messages stored on this phone. A chat is read back from its newest
 // message, a day at a time, until a day where one of you did not write; the result is kept, so
@@ -20,6 +21,14 @@ import UserNotifications
 
 public enum IlvStreaks {
     public static let didChangeNotification = Notification.Name("ilvtg.streaksChanged")
+
+    /// What is shown: the days in a row, and whether today already counts (otherwise the streak
+    /// ends at midnight unless you both write).
+    public struct Info: Equatable {
+        public let count: Int
+        public let isActiveToday: Bool
+    }
+
     /// Shorter streaks are not shown.
     public static let minimumShown = 3
 
@@ -115,11 +124,11 @@ public enum IlvStreaks {
         })
     }
 
-    /// What a chat list row shows after the name: "🔥12", with "⏳" in the evening while today does
-    /// not count yet. Nil when there is no streak of at least `minimumShown` days or the feature is
-    /// off. `topTimestamp`/`topIncoming`: the chat's newest message, nil when it has none. Also
-    /// starts a reading of the chat when its newest message changed since the last one.
-    public static func shown(postbox: Postbox, peerId: PeerId, title: String, topTimestamp: Int32?, topIncoming: Bool) -> String? {
+    /// What a chat list row shows after the name. Nil when there is no streak of at least
+    /// `minimumShown` days or the feature is off. `topTimestamp`/`topIncoming`: the chat's newest
+    /// message, nil when it has none. Also starts a reading of the chat when its newest message
+    /// changed since the last one. Safe off the main thread.
+    public static func shown(postbox: Postbox, peerId: PeerId, title: String, topTimestamp: Int32?, topIncoming: Bool) -> Info? {
         if !IlvStreaks.isEnabled {
             return nil
         }
@@ -143,24 +152,46 @@ public enum IlvStreaks {
             scheduleSave()
         }
         box.lock.unlock()
+        let info = IlvStreaks.info(state, today: today)
         if changed {
             IlvStreaks.updateReminder(peerId: key, name: title, state: state, today: today)
+            // The chat's title and the profile follow; the rows ask again and find no change.
+            if info != IlvStreaks.info(previous, today: today) {
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: didChangeNotification, object: nil)
+                }
+            }
         }
         if needsScan {
             IlvStreaks.scan(postbox: postbox, peerId: peerId, topTimestamp: topTimestamp ?? 0)
         }
-        return IlvStreaks.text(state, today: today)
+        return info
     }
 
-    private static func text(_ state: State, today: Int) -> String? {
+    /// The streak with a person as last read, for the chat's title and the profile. Reads the chat
+    /// when it was not read today yet. Safe off the main thread.
+    public static func info(account: Account, peerId: PeerId) -> Info? {
+        if !IlvStreaks.isEnabled {
+            return nil
+        }
+        let postbox = account.postbox
+        let key = peerId.toInt64()
+        let today = IlvStreaks.today()
+        box.lock.lock()
+        loadIfNeeded()
+        let state = box.states[key]
+        box.lock.unlock()
+        if state == nil || state?.scannedDay != today {
+            IlvStreaks.scan(postbox: postbox, peerId: peerId, topTimestamp: 0)
+        }
+        return state.flatMap { IlvStreaks.info($0, today: today) }
+    }
+
+    private static func info(_ state: State, today: Int) -> Info? {
         guard state.endDay >= today - 1, state.count >= minimumShown else {
             return nil
         }
-        var text = "🔥\(state.count)"
-        if state.endDay == today - 1 && Calendar.current.component(.hour, from: Date()) >= 18 {
-            text += "⏳"
-        }
-        return text
+        return Info(count: state.count, isActiveToday: state.endDay == today)
     }
 
     /// Today's state from one message: who wrote on its day, and the run when both did.
@@ -197,6 +228,8 @@ public enum IlvStreaks {
         var count = 0
         var expected = 0
         var finished = false
+        /// The newest message's time.
+        var top: Int32 = 0
 
         init(today: Int, kept: State?) {
             self.today = today
@@ -284,6 +317,9 @@ public enum IlvStreaks {
                 scan.finished = true
                 return
             }
+            if scan.top == 0, let first = messages.first {
+                scan.top = first.timestamp
+            }
             for message in messages {
                 scan.cursor = message.index
                 scan.scanned += 1
@@ -316,7 +352,7 @@ public enum IlvStreaks {
         state.count = scan.endDay >= 0 ? scan.count : 0
         state.maskDay = scan.latestDay ?? -1
         state.mask = scan.latestMask
-        state.scannedTop = topTimestamp
+        state.scannedTop = max(topTimestamp, scan.top)
         state.scannedDay = scan.today
 
         box.lock.lock()
@@ -329,7 +365,7 @@ public enum IlvStreaks {
         box.lock.unlock()
 
         let today = IlvStreaks.today()
-        if previous.flatMap({ IlvStreaks.text($0, today: today) }) != IlvStreaks.text(state, today: today) {
+        if previous.flatMap({ IlvStreaks.info($0, today: today) }) != IlvStreaks.info(state, today: today) {
             NotificationCenter.default.post(name: didChangeNotification, object: nil)
         }
         IlvStreaks.updateReminder(peerId: key, name: name, state: state, today: today)

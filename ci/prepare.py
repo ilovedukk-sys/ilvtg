@@ -2643,6 +2643,69 @@ private:
 """
 
 
+# Appended to MediaPickerScreen.swift, where it reaches the gallery's private state: the ways to
+# send one picked video as a round video or a voice message (src/MediaPickerUI/IlvPickerConvert.swift).
+PICKER_CONVERSIONS = """
+// ilvtg (1.3): one picked video sent as a round video or as a voice message, offered by the ⋯ menu
+// and by the menu of the send button held down (src/MediaPickerUI/IlvPickerConvert.swift).
+extension MediaPickerScreenImpl {
+    func ilvVideoConversions() -> [IlvPickerConversion] {
+        guard ilvPickerConversionsAvailable, self.preparedCompletion != nil, let selectionContext = self.interaction?.selectionState, selectionContext.count() == 1 else {
+            return []
+        }
+        if let editingContext = self.interaction?.editingState {
+            for case let item as TGMediaEditableItem in selectionContext.selectedItems() {
+                if editingContext.spoiler(for: item) {
+                    return []
+                }
+                if let _ = editingContext.price(for: item) as? Int64 {
+                    return []
+                }
+            }
+        }
+        var videoAsset: PHAsset?
+        for case let item as TGMediaAsset in selectionContext.selectedItems() where item.isVideo {
+            videoAsset = item.backingAsset
+        }
+        guard let asset = videoAsset else {
+            return []
+        }
+        let context = self.context
+        let send: (TelegramMediaFile) -> Void = { [weak self] file in
+            guard let self, let preparedCompletion = self.preparedCompletion else {
+                return
+            }
+            let message: EnqueueMessage = .message(text: "", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: file), threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])
+            preparedCompletion(true, .single([LegacyAssetPickerEnqueueMessage(message: message, uniqueId: nil, isFile: false)]), 1, false, nil, nil, { _ in
+                return nil
+            }, { [weak self] in
+                self?.dismiss(animated: true)
+            })
+        }
+        let present: (ViewController) -> Void = { [weak self] controller in
+            self?.present(controller, in: .window(.root))
+        }
+        return [true, false].map { round -> IlvPickerConversion in
+            return IlvPickerConversion(title: IlvPickerConversion.title(round: round), icon: IlvPickerConversion.icon(round: round), run: {
+                ilvConvertPickedVideo(context: context, asset: asset, round: round, present: present, send: send)
+            })
+        }
+    }
+}
+
+extension MediaPickerContext: IlvSendMenuSource {
+    func ilvSendMenuActions() -> [IlvSendMenuAction] {
+        guard let controller = self.controller else {
+            return []
+        }
+        return controller.ilvVideoConversions().map { conversion -> IlvSendMenuAction in
+            return IlvSendMenuAction(title: conversion.title, systemIcon: conversion.icon, action: conversion.run)
+        }
+    }
+}
+"""
+
+
 def release_1_3(t: Tree):
     # --- Round videos and voice messages from any video or sound -------------------------------
     # The gallery cannot import the converters, so TelegramUI hands them over through
@@ -2657,44 +2720,67 @@ def release_1_3(t: Tree):
            "                    ilvAttachAppEffects(to: self.mainWindow.hostView.containerView)\n",
            "                    ilvAttachAppEffects(to: self.mainWindow.hostView.containerView)\n"
            "                    ilvInstallMediaHooks()\n")
-    # The gallery's ⋯ menu with one video selected: "Send as Round Video" and "Send Sound as Voice
-    # Message". The file goes through the gallery's prepared-messages path, as edited media does.
-    t.edit("picker-round-video", "submodules/MediaPickerUI/Sources/MediaPickerScreen.swift",
+    # The gallery with one video selected: "Send as Round Video" and "Send as Voice Message", worked
+    # out by MediaPickerScreenImpl.ilvVideoConversions (appended below), in the ⋯ menu and in the
+    # menu of the send button held down. The file goes through the gallery's prepared-messages path,
+    # as edited media does.
+    f = "submodules/MediaPickerUI/Sources/MediaPickerScreen.swift"
+    t.edit("picker-round-video", f,
            "                    if price == nil {\n"
            "                        items.append(.action(ContextMenuActionItem(text: strings.Attachment_SendInHd, icon: { theme in\n",
-           "                    if selectionCount == 1, price == nil, !hasSpoilers, ilvPickerConversionsAvailable, self.preparedCompletion != nil, let selectionContext = self.interaction?.selectionState {\n"
-           "                        var ilvVideoAsset: PHAsset?\n"
-           "                        for case let item as TGMediaAsset in selectionContext.selectedItems() where item.isVideo {\n"
-           "                            ilvVideoAsset = item.backingAsset\n"
-           "                        }\n"
-           "                        if let ilvVideoAsset = ilvVideoAsset {\n"
-           "                            let ilvContext = self.context\n"
-           "                            let ilvSend: (TelegramMediaFile) -> Void = { [weak self] file in\n"
-           "                                guard let self, let preparedCompletion = self.preparedCompletion else {\n"
-           "                                    return\n"
-           "                                }\n"
-           "                                let message: EnqueueMessage = .message(text: \"\", attributes: [], inlineStickers: [:], mediaReference: .standalone(media: file), threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])\n"
-           "                                preparedCompletion(true, .single([LegacyAssetPickerEnqueueMessage(message: message, uniqueId: nil, isFile: false)]), 1, false, nil, nil, { _ in\n"
-           "                                    return nil\n"
-           "                                }, { [weak self] in\n"
-           "                                    self?.dismiss(animated: true)\n"
-           "                                })\n"
-           "                            }\n"
-           "                            let ilvPresent: (ViewController) -> Void = { [weak self] controller in\n"
-           "                                self?.present(controller, in: .window(.root))\n"
-           "                            }\n"
-           "                            for ilvRound in [true, false] {\n"
-           "                                items.append(.action(ContextMenuActionItem(text: ilvRound ? ilvPickerText(\"Отправить как кружок\", \"Send as Round Video\") : ilvPickerText(\"Отправить звук как голосовое\", \"Send Sound as Voice Message\"), icon: { theme in\n"
-           "                                    return generateTintedImage(image: UIImage(systemName: ilvRound ? \"video.circle\" : \"waveform\"), color: theme.contextMenu.primaryColor)\n"
-           "                                }, action: { _, f in\n"
-           "                                    f(.default)\n"
-           "                                    ilvConvertPickedVideo(context: ilvContext, asset: ilvVideoAsset, round: ilvRound, present: ilvPresent, send: ilvSend)\n"
-           "                                })))\n"
-           "                            }\n"
+           "                    if price == nil, !hasSpoilers {\n"
+           "                        for ilvConversion in self.ilvVideoConversions() {\n"
+           "                            items.append(.action(ContextMenuActionItem(text: ilvConversion.title, icon: { theme in\n"
+           "                                return generateTintedImage(image: UIImage(systemName: ilvConversion.icon), color: theme.contextMenu.primaryColor)\n"
+           "                            }, action: { _, f in\n"
+           "                                f(.default)\n"
+           "                                ilvConversion.run()\n"
+           "                            })))\n"
            "                        }\n"
            "                    }\n"
            "                    if price == nil {\n"
            "                        items.append(.action(ContextMenuActionItem(text: strings.Attachment_SendInHd, icon: { theme in\n")
+    t.append("picker-conversions", f, PICKER_CONVERSIONS)
+    t.copy("send-menu-source", ROOT / "src/ChatSendMessageActionUI/IlvSendMenuAction.swift",
+           "submodules/ChatSendMessageActionUI/Sources/IlvSendMenuAction.swift")
+    t.edit("send-menu-property", "submodules/ChatSendMessageActionUI/Sources/ChatSendMessageActionSheetController.swift",
+           "        public let aiRewrite: AIRewrite?\n",
+           "        public let aiRewrite: AIRewrite?\n"
+           "        /// ilvtg: more ways to send, listed first (IlvSendMenuAction).\n"
+           "        public var ilvExtraActions: [IlvSendMenuAction] = []\n")
+    t.edit("send-menu-items", "submodules/ChatSendMessageActionUI/Sources/ChatSendMessageContextScreen.swift",
+           "            case let.sendMessage(sendMessage):\n"
+           "                if !reminders {\n",
+           "            case let.sendMessage(sendMessage):\n"
+           "                for ilvAction in sendMessage.ilvExtraActions {\n"
+           "                    items.append(.action(ContextMenuActionItem(\n"
+           "                        id: AnyHashable(\"ilvtg.\" + ilvAction.title),\n"
+           "                        text: ilvAction.title,\n"
+           "                        icon: { theme in\n"
+           "                            return generateTintedImage(image: UIImage(systemName: ilvAction.systemIcon), color: theme.contextMenu.primaryColor)\n"
+           "                        }, action: { [weak self] _, _ in\n"
+           "                            self?.environment?.controller()?.dismiss()\n"
+           "                            ilvAction.action()\n"
+           "                        }\n"
+           "                    )))\n"
+           "                }\n"
+           "                if !sendMessage.ilvExtraActions.isEmpty {\n"
+           "                    items.append(.separator)\n"
+           "                }\n"
+           "                if !reminders {\n")
+    f = "submodules/AttachmentUI/Sources/AttachmentPanel.swift"
+    t.edit("send-menu-params-start", f,
+           "                        params: .sendMessage(SendMessageActionSheetControllerParams.SendMessage(\n"
+           "                            isScheduledMessages: false,\n"
+           "                            mediaPreview: mediaPreview,\n",
+           "                        params: .sendMessage(ilvWithSendMenuActions(strongSelf.controller?.mediaPickerContext, SendMessageActionSheetControllerParams.SendMessage(\n"
+           "                            isScheduledMessages: false,\n"
+           "                            mediaPreview: mediaPreview,\n")
+    t.edit("send-menu-params-end", f,
+           "                            isMonoforum: strongSelf.presentationInterfaceState.renderedPeer?.peer?.isMonoForum ?? false\n"
+           "                        )),\n",
+           "                            isMonoforum: strongSelf.presentationInterfaceState.renderedPeer?.peer?.isMonoForum ?? false\n"
+           "                        ))),\n")
     # Files: a single audio or video file asks whether to send it as a voice message, a round video
     # or a file. The original handling becomes a local function that "as file" calls.
     f = "submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift"
@@ -2754,20 +2840,63 @@ def release_1_3(t: Tree):
            "            self.ilvGarland.update(width: ilvGarlandWidth, isDark: component.theme.overallDarkAppearance)\n")
 
     # --- Streaks ----------------------------------------------------------------------------------
-    # The chat list row of a private chat with a person shows "🔥N" after the name (IlvStreaks in
-    # TelegramCore). A finished reading of a chat posts IlvStreaks.didChangeNotification, and the
-    # rows lay themselves out again, as they do for presence updates.
+    # A private chat with a person shows a flame and the number of days after the name, drawn by
+    # IlvStreakBadge (Display): in the chat list row, in the chat's title and in the profile header
+    # (IlvStreaks in TelegramCore has the numbers). A change posts IlvStreaks.didChangeNotification,
+    # and the rows and the title lay themselves out again, as they do for presence updates.
+    t.copy("streak-badge-source", ROOT / "src/Display/IlvStreakBadge.swift", "submodules/Display/Source/IlvStreakBadge.swift")
     f = "submodules/ChatListUI/Sources/Node/ChatListItem.swift"
+    t.edit("streak-title-var", f,
+           "            var titleAttributedString: NSAttributedString?\n"
+           "            var titleBadgeText: String?\n",
+           "            var titleAttributedString: NSAttributedString?\n"
+           "            var ilvStreakImage: UIImage?\n"
+           "            var titleBadgeText: String?\n")
     t.edit("streak-title", f,
            "                        titleAttributedString = NSAttributedString(string: displayTitle, font: titleFont, textColor: textColor)\n"
            "                    }\n"
            "                case .group:\n",
            "                        titleAttributedString = NSAttributedString(string: displayTitle, font: titleFont, textColor: textColor)\n"
            "                        if case .chatList = item.chatListLocation, case let .user(user) = itemPeer.peer, user.botInfo == nil, user.id != item.context.account.peerId, !user.id.isTelegramNotifications, let ilvStreak = IlvStreaks.shown(postbox: item.context.account.postbox, peerId: user.id, title: displayTitle, topTimestamp: messages.last?.timestamp, topIncoming: messages.last?.flags.contains(.Incoming) ?? false) {\n"
-           "                            titleAttributedString = NSAttributedString(string: displayTitle + \" \" + ilvStreak, font: titleFont, textColor: textColor)\n"
+           "                            ilvStreakImage = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: floor(titleFont.pointSize * 0.94), style: item.presentationData.theme.overallDarkAppearance ? .dark : .light)\n"
            "                        }\n"
            "                    }\n"
            "                case .group:\n")
+    t.edit("streak-title-width", f,
+           "            var titleIconsWidth: CGFloat = 0.0\n",
+           "            var titleIconsWidth: CGFloat = 0.0\n"
+           "            if let ilvStreakImage {\n"
+           "                titleIconsWidth += ilvStreakImage.size.width + 4.0\n"
+           "            }\n")
+    t.edit("streak-view-property", f,
+           "    var credibilityIconView: ComponentHostView<Empty>?\n",
+           "    var credibilityIconView: ComponentHostView<Empty>?\n"
+           "    var ilvStreakView: UIImageView?\n")
+    t.edit("streak-view-place", f,
+           "                    if let currentStatusIconContent {\n"
+           "                        let statusIconView: ComponentHostView<Empty>\n",
+           "                    if let ilvStreakImage {\n"
+           "                        let ilvStreakView: UIImageView\n"
+           "                        let ilvStreakFrame = CGRect(origin: CGPoint(x: nextTitleIconOrigin, y: floorToScreenPixels(titleFrame.maxY - lastLineRect.height * 0.5 - ilvStreakImage.size.height / 2.0)), size: ilvStreakImage.size)\n"
+           "                        if let current = strongSelf.ilvStreakView {\n"
+           "                            ilvStreakView = current\n"
+           "                            transition.updateFrame(view: ilvStreakView, frame: ilvStreakFrame)\n"
+           "                        } else {\n"
+           "                            ilvStreakView = UIImageView()\n"
+           "                            ilvStreakView.isUserInteractionEnabled = false\n"
+           "                            strongSelf.ilvStreakView = ilvStreakView\n"
+           "                            strongSelf.mainContentContainerNode.view.addSubview(ilvStreakView)\n"
+           "                            ilvStreakView.frame = ilvStreakFrame\n"
+           "                        }\n"
+           "                        ilvStreakView.image = ilvStreakImage\n"
+           "                        nextTitleIconOrigin += ilvStreakImage.size.width + 4.0\n"
+           "                    } else if let ilvStreakView = strongSelf.ilvStreakView {\n"
+           "                        strongSelf.ilvStreakView = nil\n"
+           "                        ilvStreakView.removeFromSuperview()\n"
+           "                    }\n"
+           "\n"
+           "                    if let currentStatusIconContent {\n"
+           "                        let statusIconView: ComponentHostView<Empty>\n")
     t.edit("streak-observer-property", f,
            "    var layoutParams: (ChatListItem, first: Bool, last: Bool, firstWithHeader: Bool, nextIsPinned: Bool, nextHasActiveRevealControls: Bool, ListViewItemLayoutParams, countersSize: CGFloat)?\n",
            "    var layoutParams: (ChatListItem, first: Bool, last: Bool, firstWithHeader: Bool, nextIsPinned: Bool, nextHasActiveRevealControls: Bool, ListViewItemLayoutParams, countersSize: CGFloat)?\n"
@@ -2801,6 +2930,111 @@ def release_1_3(t: Tree):
            "            NotificationCenter.default.removeObserver(ilvStreakObserver)\n"
            "        }\n"
            "    }\n")
+
+    # The chat's title: the mark after the name's icons, before the muted icon.
+    f = "submodules/TelegramUI/Components/ChatTitleView/Sources/ChatTitleComponent.swift"
+    t.edit("streak-chat-title-property", f,
+           "        private var statusIcon: ComponentView<Empty>?\n",
+           "        private var statusIcon: ComponentView<Empty>?\n"
+           "        private var ilvStreakView: UIImageView?\n"
+           "        private var ilvStreakObserver: NSObjectProtocol?\n")
+    t.edit("streak-chat-title-observer", f,
+           "            self.presenceManager = PeerPresenceStatusManager(update: { [weak self] in\n"
+           "                guard let self else {\n"
+           "                    return\n"
+           "                }\n"
+           "                self.state?.updated(transition: .spring(duration: 0.4))\n"
+           "            })\n",
+           "            self.presenceManager = PeerPresenceStatusManager(update: { [weak self] in\n"
+           "                guard let self else {\n"
+           "                    return\n"
+           "                }\n"
+           "                self.state?.updated(transition: .spring(duration: 0.4))\n"
+           "            })\n"
+           "            self.ilvStreakObserver = NotificationCenter.default.addObserver(forName: IlvStreaks.didChangeNotification, object: nil, queue: .main, using: { [weak self] _ in\n"
+           "                self?.state?.updated(transition: .spring(duration: 0.4))\n"
+           "            })\n")
+    t.edit("streak-chat-title-remove", f,
+           "        deinit {\n"
+           "            self.agentSettingsDisposable.dispose()\n"
+           "        }\n",
+           "        deinit {\n"
+           "            self.agentSettingsDisposable.dispose()\n"
+           "            if let ilvStreakObserver = self.ilvStreakObserver {\n"
+           "                NotificationCenter.default.removeObserver(ilvStreakObserver)\n"
+           "            }\n"
+           "        }\n")
+    t.edit("streak-chat-title-width", f,
+           "            var titleRightIconsWidth: CGFloat = 0.0\n",
+           "            var ilvStreakImage: UIImage?\n"
+           "            if case let .peer(ilvPeerView, _, _, _, ilvIsScheduled, _, _, _, _) = component.content, !ilvIsScheduled, let ilvUser = ilvPeerView.peer as? TelegramUser, ilvUser.botInfo == nil, ilvUser.id != component.context.account.peerId, !ilvUser.id.isTelegramNotifications, let ilvStreak = IlvStreaks.info(account: component.context.account, peerId: ilvUser.id) {\n"
+           "                ilvStreakImage = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: 15.0, style: component.theme.overallDarkAppearance ? .dark : .light)\n"
+           "            }\n"
+           "            var titleRightIconsWidth: CGFloat = 0.0\n"
+           "            if let ilvStreakImage {\n"
+           "                titleRightIconsWidth += ilvStreakImage.size.width + statusIconsSpacing\n"
+           "            }\n")
+    t.edit("streak-chat-title-place", f,
+           "            if let rightIconSize, let rightIconView = self.rightIcon?.view {\n",
+           "            if let ilvStreakImage {\n"
+           "                let ilvStreakFrame = CGRect(origin: CGPoint(x: nextRightIconX + statusIconsSpacing, y: floorToScreenPixels(titleFrame.midY - ilvStreakImage.size.height * 0.5)), size: ilvStreakImage.size)\n"
+           "                if let ilvStreakView = self.ilvStreakView {\n"
+           "                    ilvStreakView.image = ilvStreakImage\n"
+           "                    transition.setFrame(view: ilvStreakView, frame: ilvStreakFrame)\n"
+           "                } else {\n"
+           "                    let ilvStreakView = UIImageView(image: ilvStreakImage)\n"
+           "                    ilvStreakView.isUserInteractionEnabled = false\n"
+           "                    ilvStreakView.frame = ilvStreakFrame\n"
+           "                    self.ilvStreakView = ilvStreakView\n"
+           "                    self.contentContainer.addSubview(ilvStreakView)\n"
+           "                }\n"
+           "                nextRightIconX += statusIconsSpacing + ilvStreakImage.size.width\n"
+           "            } else if let ilvStreakView = self.ilvStreakView {\n"
+           "                self.ilvStreakView = nil\n"
+           "                ilvStreakView.removeFromSuperview()\n"
+           "            }\n"
+           "\n"
+           "            if let rightIconSize, let rightIconView = self.rightIcon?.view {\n")
+
+    # The profile header: the mark after the name's icons, in both the regular and the expanded
+    # (over the photo) title.
+    f = "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift"
+    t.edit("streak-profile-property", f,
+           "    let titleStatusIconView: ComponentHostView<Empty>\n",
+           "    let titleStatusIconView: ComponentHostView<Empty>\n"
+           "    let ilvStreakView = UIImageView()\n"
+           "    let ilvExpandedStreakView = UIImageView()\n")
+    t.edit("streak-profile-width", f,
+           "        if self.navigationRowRightButtonCount > 1 {\n"
+           "            titleConstrainedSize.width -= 60.0\n"
+           "        }\n",
+           "        if self.navigationRowRightButtonCount > 1 {\n"
+           "            titleConstrainedSize.width -= 60.0\n"
+           "        }\n"
+           "        var ilvStreakImages: (regular: UIImage, expanded: UIImage)?\n"
+           "        if case let .user(ilvUser) = peer, ilvUser.botInfo == nil, ilvUser.id != self.context.account.peerId, !ilvUser.id.isTelegramNotifications, let ilvStreak = IlvStreaks.info(account: self.context.account, peerId: ilvUser.id), let ilvRegular = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: 22.0, style: presentationData.theme.overallDarkAppearance ? .dark : .light), let ilvExpanded = IlvStreakBadge.image(count: ilvStreak.count, active: ilvStreak.isActiveToday, fontSize: 22.0, style: .onMedia) {\n"
+           "            ilvStreakImages = (ilvRegular, ilvExpanded)\n"
+           "            titleConstrainedSize.width -= ilvRegular.size.width + 4.0\n"
+           "        }\n")
+    t.edit("streak-profile-place", f,
+           "        var titleFrame: CGRect\n",
+           "        if let ilvStreakImages {\n"
+           "            if self.ilvStreakView.superview == nil {\n"
+           "                self.titleNode.stateNode(forKey: TitleNodeStateRegular)?.view.addSubview(self.ilvStreakView)\n"
+           "                self.titleNode.stateNode(forKey: TitleNodeStateExpanded)?.view.addSubview(self.ilvExpandedStreakView)\n"
+           "            }\n"
+           "            self.ilvStreakView.image = ilvStreakImages.regular\n"
+           "            self.ilvExpandedStreakView.image = ilvStreakImages.expanded\n"
+           "            titleHorizontalOffset -= (ilvStreakImages.regular.size.width + 4.0) / 2.0\n"
+           "            transition.updateFrame(view: self.ilvStreakView, frame: CGRect(origin: CGPoint(x: nextIconX + 4.0, y: floor((titleSize.height - ilvStreakImages.regular.size.height) / 2.0)), size: ilvStreakImages.regular.size))\n"
+           "            transition.updateFrame(view: self.ilvExpandedStreakView, frame: CGRect(origin: CGPoint(x: nextExpandedIconX + 4.0, y: floor((titleExpandedSize.height - ilvStreakImages.expanded.size.height) / 2.0) + 1.0), size: ilvStreakImages.expanded.size))\n"
+           "            nextIconX += 4.0 + ilvStreakImages.regular.size.width\n"
+           "            nextExpandedIconX += 4.0 + ilvStreakImages.expanded.size.width\n"
+           "        } else if self.ilvStreakView.superview != nil {\n"
+           "            self.ilvStreakView.removeFromSuperview()\n"
+           "            self.ilvExpandedStreakView.removeFromSuperview()\n"
+           "        }\n"
+           "        var titleFrame: CGRect\n")
 
     # --- Call recording ---------------------------------------------------------------------------
     # IlvCallRecorder (C++, above) in the call audio module: the playout and the microphone as sent
