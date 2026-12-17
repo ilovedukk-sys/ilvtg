@@ -3,7 +3,8 @@
 // submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/ by ci/prepare.py. Every
 // finished recording segment passes through ilvProcessVideoMessageResult before the screen sees
 // it (edit "video-message-process"); live upload of the unprocessed file is disabled while any
-// of this is on (edit "video-message-no-live-upload").
+// of this is on (edit "video-message-no-live-upload"). A segment that cannot be processed is
+// dropped, not sent without its effects, and an alert says why (ilvShowVideoMessageFailure).
 //
 // The gallery's "Send as round video" (1.3) writes any video as a video message here too
 // (ilvMakeRoundVideoMessage), with the same effects and voice.
@@ -117,20 +118,28 @@ private func ilvBlurFaces(_ image: CIImage, faces: [CGRect]) -> CIImage {
 }
 
 /// The person in each frame, for background replacement. One request through a sequence
-/// handler, as Apple recommends for video: the mask stays steady from frame to frame.
+/// handler, as Apple recommends for video: the mask stays steady from frame to frame. The fast
+/// model on every second frame: the balanced one on every frame took longer than the recording
+/// itself, and with nothing on screen meanwhile the video message looked lost. The softer edge in
+/// ilvReplaceBackground hides the coarser mask.
 private final class IlvPersonSegmenter {
     private let request: VNGeneratePersonSegmentationRequest
     private let handler = VNSequenceRequestHandler()
     private var lastMask: CIImage?
+    private var frameIndex = 0
 
     init() {
         self.request = VNGeneratePersonSegmentationRequest()
-        self.request.qualityLevel = .balanced
+        self.request.qualityLevel = .fast
         self.request.outputPixelFormat = kCVPixelFormatType_OneComponent8
     }
 
     /// A grayscale mask the size of `image` (white is the person), or nil before any mask exists.
     func mask(for image: CIImage) -> CIImage? {
+        self.frameIndex += 1
+        if self.frameIndex % 2 == 0, let lastMask = self.lastMask, lastMask.extent == image.extent {
+            return lastMask
+        }
         let extent = image.extent
         if extent.isInfinite || extent.isEmpty || extent.width < 16.0 || extent.height < 16.0 {
             return self.lastMask
@@ -193,8 +202,8 @@ private func ilvReplaceBackground(_ image: CIImage, mask: CIImage?, background: 
     guard let mask = mask else {
         return backdrop
     }
-    // A slightly soft edge keeps hair from flickering between person and background.
-    let softMask = mask.clampedToExtent().applyingGaussianBlur(sigma: max(1.0, max(extent.width, extent.height) / 300.0)).cropped(to: extent)
+    // A soft edge keeps hair from flickering between person and background.
+    let softMask = mask.clampedToExtent().applyingGaussianBlur(sigma: max(1.5, max(extent.width, extent.height) / 160.0)).cropped(to: extent)
     return image.applyingFilter("CIBlendWithMask", parameters: [
         kCIInputBackgroundImageKey: backdrop,
         kCIInputMaskImageKey: softMask
@@ -321,6 +330,16 @@ private final class IlvFrameProcessor {
 
 private enum IlvVideoProcessingError: Error {
     case failed
+    case reason(String)
+
+    var text: String {
+        switch self {
+        case .failed:
+            return "processing failed"
+        case let .reason(text):
+            return text
+        }
+    }
 }
 
 /// Re-encodes `input` into `output`: H.264 video with the enabled effects and faces pixelated (if
@@ -329,7 +348,7 @@ private enum IlvVideoProcessingError: Error {
 private func ilvProcessVideoFile(input: URL, output: URL, effects: IlvVideoEffectsConfig, pitchRatio: Float?) throws {
     let asset = AVURLAsset(url: input)
     guard let videoTrack = asset.tracks(withMediaType: .video).first else {
-        throw IlvVideoProcessingError.failed
+        throw IlvVideoProcessingError.reason("no video track")
     }
     let audioTrack = asset.tracks(withMediaType: .audio).first
 
@@ -346,7 +365,7 @@ private func ilvProcessVideoFile(input: URL, output: URL, effects: IlvVideoEffec
     ])
     videoOutput.alwaysCopiesSampleData = false
     guard reader.canAdd(videoOutput) else {
-        throw IlvVideoProcessingError.failed
+        throw IlvVideoProcessingError.reason("video reader")
     }
     reader.add(videoOutput)
 
@@ -368,7 +387,7 @@ private func ilvProcessVideoFile(input: URL, output: URL, effects: IlvVideoEffec
         kCVPixelBufferHeightKey as String: height
     ])
     guard writer.canAdd(videoInput) else {
-        throw IlvVideoProcessingError.failed
+        throw IlvVideoProcessingError.reason("video encoder")
     }
     writer.add(videoInput)
 
@@ -413,21 +432,38 @@ private func ilvProcessVideoFile(input: URL, output: URL, effects: IlvVideoEffec
         }
     }
 
-    guard reader.startReading(), writer.startWriting() else {
-        throw IlvVideoProcessingError.failed
+    guard reader.startReading() else {
+        throw IlvVideoProcessingError.reason("reader: \(reader.error?.localizedDescription ?? "did not start")")
+    }
+    guard writer.startWriting() else {
+        reader.cancelReading()
+        throw IlvVideoProcessingError.reason("writer: \(writer.error?.localizedDescription ?? "did not start")")
     }
     writer.startSession(atSourceTime: .zero)
 
     var videoDone = false
     var audioDone = audioInput == nil
-    var failed = false
-    let deadline = Date().addingTimeInterval(180.0)
+    var failure: String?
+    // Several times the recording's length, and never under three minutes.
+    let recordedSeconds = CMTimeGetSeconds(asset.duration)
+    let timeLimit = max(180.0, (recordedSeconds.isFinite ? recordedSeconds : 0.0) * 6.0)
+    let deadline = Date().addingTimeInterval(timeLimit)
 
     while !videoDone || !audioDone {
-        if failed || Date() > deadline || reader.status == .failed || writer.status == .failed {
+        var problem = failure
+        if problem == nil && Date() > deadline {
+            problem = "took longer than \(Int(timeLimit)) s"
+        }
+        if problem == nil && reader.status == .failed {
+            problem = "reader: \(reader.error?.localizedDescription ?? "failed")"
+        }
+        if problem == nil && writer.status == .failed {
+            problem = "writer: \(writer.error?.localizedDescription ?? "failed")"
+        }
+        if let problem = problem {
             reader.cancelReading()
             writer.cancelWriting()
-            throw IlvVideoProcessingError.failed
+            throw IlvVideoProcessingError.reason(problem)
         }
         // Each frame allocates autoreleased Core Image and Vision objects; without a pool per
         // iteration a long recording runs the app out of memory.
@@ -442,7 +478,7 @@ private func ilvProcessVideoFile(input: URL, output: URL, effects: IlvVideoEffec
                     if let frameProcessor = frameProcessor {
                         // The original frame must never be written in its place.
                         guard let pool = adaptor.pixelBufferPool else {
-                            failed = true
+                            failure = "no pixel buffers"
                             return true
                         }
                         var outputBuffer: CVPixelBuffer?
@@ -476,7 +512,7 @@ private func ilvProcessVideoFile(input: URL, output: URL, effects: IlvVideoEffec
                     var length = 0
                     var dataPointer: UnsafeMutablePointer<Int8>?
                     guard let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer), CMBlockBufferGetDataPointer(blockBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &dataPointer) == kCMBlockBufferNoErr, let dataPointer = dataPointer, CMBlockBufferIsRangeContiguous(blockBuffer, atOffset: 0, length: length) else {
-                        failed = true
+                        failure = "audio buffer"
                         return true
                     }
                     let sampleCount = length / 2
@@ -510,16 +546,17 @@ private func ilvProcessVideoFile(input: URL, output: URL, effects: IlvVideoEffec
     }
     semaphore.wait()
     if writer.status != .completed {
-        throw IlvVideoProcessingError.failed
+        throw IlvVideoProcessingError.reason("finish: \(writer.error?.localizedDescription ?? "failed")")
     }
 }
 
 /// Runs the enabled processing on a finished recording segment and hands the result to
-/// `completion` on the main queue: the original if processing is off, nil if it failed. A failed
-/// segment is dropped (and its file removed) rather than sent with the face and the real voice.
-func ilvProcessVideoMessageResult(_ result: VideoMessageCameraScreen.CaptureResult, completion: @escaping (VideoMessageCameraScreen.CaptureResult?) -> Void) {
+/// `completion` on the main queue: the original if processing is off, nil and what went wrong if it
+/// failed. A failed segment is dropped (and its file removed) rather than sent with the face, the
+/// real voice or the room the user chose to hide.
+func ilvProcessVideoMessageResult(_ result: VideoMessageCameraScreen.CaptureResult, completion: @escaping (VideoMessageCameraScreen.CaptureResult?, String?) -> Void) {
     guard ilvVideoMessageProcessingEnabled, case let .video(video) = result else {
-        completion(result)
+        completion(result, nil)
         return
     }
     let effects = IlvVideoEffectsConfig.current()
@@ -529,19 +566,34 @@ func ilvProcessVideoMessageResult(_ result: VideoMessageCameraScreen.CaptureResu
         let input = URL(fileURLWithPath: video.videoPath)
         let output = input.deletingLastPathComponent().appendingPathComponent("ilvtg-\(Int64.random(in: 1 ... Int64.max)).mp4")
         var processed: VideoMessageCameraScreen.CaptureResult?
+        var failure: String?
         do {
             try ilvProcessVideoFile(input: input, output: output, effects: effects, pitchRatio: pitchRatio)
             processed = .video(VideoMessageCameraScreen.CaptureResult.Video(videoPath: output.path, dimensions: video.dimensions, duration: video.duration, thumbnail: ilvProcessedThumbnail(video.thumbnail, effects: effects)))
             // The unprocessed recording must not end up anywhere else.
             let _ = try? FileManager.default.removeItem(at: input)
         } catch {
+            failure = (error as? IlvVideoProcessingError)?.text ?? error.localizedDescription
             let _ = try? FileManager.default.removeItem(at: output)
             let _ = try? FileManager.default.removeItem(at: input)
         }
         Queue.mainQueue().async {
-            completion(processed)
+            completion(processed, failure)
         }
     }
+}
+
+/// Says that a video message was dropped because its effects could not be applied, and why: it
+/// used to close without a word, as if nothing had been recorded.
+func ilvShowVideoMessageFailure(context: AccountContext, reason: String?) {
+    let ru = (Locale.preferredLanguages.first ?? "").hasPrefix("ru")
+    var message = ru ? "Не получилось наложить эффекты, и запись удалена: без них её не отправить." : "The effects could not be applied, so the recording was deleted rather than sent without them."
+    if let reason = reason, !reason.isEmpty {
+        message += "\n\n" + (ru ? "Причина: " : "Reason: ") + reason
+    }
+    let alert = UIAlertController(title: ru ? "Кружок не отправлен" : "Video message not sent", message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "OK", style: .default, handler: nil))
+    context.sharedContext.applicationBindings.presentNativeController(alert)
 }
 
 private func ilvProcessedThumbnail(_ image: UIImage, effects: IlvVideoEffectsConfig) -> UIImage {

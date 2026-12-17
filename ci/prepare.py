@@ -585,7 +585,8 @@ def media_privacy(t: Tree):
            "                self.processWaveformPreview(samples: currentEncoderPacket.assumingMemoryBound(to: Int16.self), count: currentEncoderPacketSize / 2)\n")
 
     # Video messages: blur faces / change voice in each finished segment before it is shown or
-    # sent. Live upload would stream the unprocessed recording, so it is off while processing.
+    # sent. Live upload would stream the unprocessed recording, so it is off while processing. A
+    # segment that cannot be processed is dropped, and an alert says why.
     d = "submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/"
     t.copy("video-message-processor", ROOT / "src/VideoMessageCameraScreen/IlvVideoMessageProcessor.swift",
            d + "IlvVideoMessageProcessor.swift")
@@ -600,11 +601,12 @@ def media_privacy(t: Tree):
            "                }\n"
            "            }\n",
            "            self.completion.connect { [weak self] result in\n"
-           "                ilvProcessVideoMessageResult(result, completion: { [weak self] processed in\n"
+           "                ilvProcessVideoMessageResult(result, completion: { [weak self] processed, failure in\n"
            "                    if let self {\n"
            "                        if let processed {\n"
            "                            self.addCaptureResult(processed)\n"
            "                        } else {\n"
+           "                            ilvShowVideoMessageFailure(context: self.context, reason: failure)\n"
            "                            self.restoreRecordedSegments()\n"
            "                        }\n"
            "                    }\n"
