@@ -2209,6 +2209,49 @@ def release_1_1(t: Tree):
            "            return IlvBark.apply(accounts: accounts)\n"
            "        }).start()\n"
            "        let updatedApsToken = self.apsNotificationToken |> distinctUntilChanged(isEqual: { $0 == $1 })\n")
+    # A tapped Bark notification opens ilvtg:// (the official app also answers to tg://, so with
+    # both apps installed tg:// may open the other one), and ilvtg opens the newest unread chat of
+    # any logged-in account (IlvBarkOpen).
+    t.edit("bark-url-scheme", "Telegram/BUILD",
+           "                <string>telegram</string>\n",
+           "                <string>telegram</string>\n"
+           "                <string>ilvtg</string>\n")
+    t.copy("bark-open-source", ROOT / "src/TelegramUI/IlvBarkOpen.swift",
+           "submodules/TelegramUI/Sources/Ilv/IlvBarkOpen.swift")
+    t.edit("bark-open", "submodules/TelegramUI/Sources/AppDelegate.swift",
+           "    private func openUrl(url: URL) {\n",
+           "    private func openUrl(url: URL) {\n"
+           "        if url.scheme?.lowercased() == \"ilvtg\" {\n"
+           "            // ilvtg: a tapped Bark notification (edit \"bark-open\").\n"
+           "            let _ = (self.sharedContextPromise.get()\n"
+           "            |> take(1)\n"
+           "            |> mapToSignal { sharedApplicationContext -> Signal<(AccountRecordId, EnginePeer.Id)?, NoError> in\n"
+           "                return sharedApplicationContext.sharedContext.activeAccountContexts\n"
+           "                |> take(1)\n"
+           "                |> mapToSignal { contexts -> Signal<(AccountRecordId, EnginePeer.Id)?, NoError> in\n"
+           "                    let searches = contexts.accounts.map { item -> Signal<(AccountRecordId, EnginePeer.Id, Int32)?, NoError> in\n"
+           "                        let accountId = item.0\n"
+           "                        return ilvBarkNewestUnread(context: item.1)\n"
+           "                        |> map { found -> (AccountRecordId, EnginePeer.Id, Int32)? in\n"
+           "                            return found.map { (accountId, $0.0, $0.1) }\n"
+           "                        }\n"
+           "                    }\n"
+           "                    return combineLatest(searches)\n"
+           "                    |> take(1)\n"
+           "                    |> map { found -> (AccountRecordId, EnginePeer.Id)? in\n"
+           "                        return found.compactMap { $0 }.max(by: { lhs, rhs in\n"
+           "                            return lhs.2 < rhs.2\n"
+           "                        }).map { ($0.0, $0.1) }\n"
+           "                    }\n"
+           "                }\n"
+           "            }\n"
+           "            |> deliverOnMainQueue).start(next: { [weak self] found in\n"
+           "                if let self, let found {\n"
+           "                    self.openChatWhenReady(accountId: found.0, peerId: found.1, threadId: nil, storyId: nil)\n"
+           "                }\n"
+           "            })\n"
+           "            return\n"
+           "        }\n")
 
     # Update check (opt-in) and the media quality defaults, once the main screen is up.
     t.copy("updates-source", ROOT / "src/SettingsUI/IlvUpdates.swift",

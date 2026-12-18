@@ -110,7 +110,8 @@ public enum IlvBark {
     }
 
     /// Bark's address for one notification: a fixed title and text, one notification that the next
-    /// one replaces ("id"), kept out of Bark's history ("isArchive"), and a tap opens the app.
+    /// one replaces ("id"), kept out of Bark's history ("isArchive"), and a tap opens ilvtg through its
+    /// own URL scheme, which then opens the newest unread chat (IlvBarkOpen in TelegramUI).
     private static func endpoint(base: URL) -> String? {
         let url = base.appendingPathComponent("ilvtg").appendingPathComponent(isRussian ? "Новые сообщения" : "New messages")
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
@@ -120,7 +121,7 @@ public enum IlvBark {
             URLQueryItem(name: "group", value: "ilvtg"),
             URLQueryItem(name: "id", value: "ilvtg"),
             URLQueryItem(name: "isArchive", value: "0"),
-            URLQueryItem(name: "url", value: "tg://")
+            URLQueryItem(name: "url", value: "ilvtg://bark")
         ]
         return components.url?.absoluteString
     }
