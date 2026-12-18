@@ -171,7 +171,7 @@ def ghost(t: Tree, name: str, relpath: str, method: str, feature: str, peer: str
 
 
 def privacy_layer(t: Tree):
-    for name in ["IlvStore", "IlvPrivacy", "IlvVoice", "IlvEffects", "IlvChatExport", "IlvAyuFeatures", "IlvTools", "IlvSpy", "IlvPalette", "IlvStreaks"]:
+    for name in ["IlvStore", "IlvPrivacy", "IlvVoice", "IlvEffects", "IlvChatExport", "IlvAyuFeatures", "IlvTools", "IlvSpy", "IlvPalette", "IlvStreaks", "IlvBark"]:
         t.copy("core-" + name, ROOT / f"src/TelegramCore/{name}.swift", CORE + f"Ilv/{name}.swift")
 
     # Single choke point for telemetry and sponsored content: both request entry points of
@@ -2193,6 +2193,22 @@ def release_1_1(t: Tree):
            "                })\n"
            "            })\n"
            "            let cleanupTaskId = \"\\(baseAppBundleId).cleanup\"\n")
+
+    # Notifications through Bark (1.3): the logged-in accounts ask Telegram to send web pushes to
+    # the user's Bark address, at launch and whenever the accounts change (IlvBark).
+    t.edit("bark-register", "submodules/TelegramUI/Sources/SharedAccountContext.swift",
+           "        let updatedApsToken = self.apsNotificationToken |> distinctUntilChanged(isEqual: { $0 == $1 })\n",
+           "        let _ = (self.activeAccountContexts\n"
+           "        |> map { contexts -> [Account] in\n"
+           "            return contexts.accounts.map { $0.1.account }\n"
+           "        }\n"
+           "        |> distinctUntilChanged(isEqual: { lhs, rhs in\n"
+           "            return lhs.map { $0.id } == rhs.map { $0.id }\n"
+           "        })\n"
+           "        |> mapToSignal { accounts -> Signal<String?, NoError> in\n"
+           "            return IlvBark.apply(accounts: accounts)\n"
+           "        }).start()\n"
+           "        let updatedApsToken = self.apsNotificationToken |> distinctUntilChanged(isEqual: { $0 == $1 })\n")
 
     # Update check (opt-in) and the media quality defaults, once the main screen is up.
     t.copy("updates-source", ROOT / "src/SettingsUI/IlvUpdates.swift",

@@ -1220,12 +1220,14 @@ private enum IlvPrivacyAction: Equatable {
     case resetPalette
     case checkUpdatesNow
     case openCallRecordings
+    case barkAddress
+    case barkTest
 
     var isDestructive: Bool {
         switch self {
         case .resetChats, .clearDeletedMarks, .clearDuress, .clearEditHistory, .resetPalette:
             return true
-        case .exportChat, .disableLocation, .setDuress, .applyBatterySaving, .openEnergySettings, .lockChat, .openJournal, .addFilterWord, .openAppIcons, .openHiddenChats, .openTracking, .openTemplates, .openTextSize, .renameTabs, .addGhostFolder, .readAllLocally, .checkUpdatesNow, .openCallRecordings:
+        case .exportChat, .disableLocation, .setDuress, .applyBatterySaving, .openEnergySettings, .lockChat, .openJournal, .addFilterWord, .openAppIcons, .openHiddenChats, .openTracking, .openTemplates, .openTextSize, .renameTabs, .addGhostFolder, .readAllLocally, .checkUpdatesNow, .openCallRecordings, .barkAddress, .barkTest:
             return false
         }
     }
@@ -1239,6 +1241,7 @@ private enum IlvFlag: Equatable {
     case effectsEverywhere
     case videoBeauty
     case newYear
+    case bark
 }
 
 /// One-of-many rows.
@@ -1582,6 +1585,9 @@ private struct IlvPrivacyState: Equatable {
     var videoBeauty: Bool
     var appFont: IlvAppFont
     var newYear: Bool
+    var barkEnabled: Bool
+    var barkAddress: String
+    var barkResult: IlvBark.Result?
 
     static func current() -> IlvPrivacyState {
         var values: [IlvPrivacyOption: Bool] = [:]
@@ -1589,7 +1595,7 @@ private struct IlvPrivacyState: Equatable {
             values[option] = IlvPrivacy.isEnabled(option)
         }
         let coordinate = IlvLocationEmulation.coordinate
-        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount(), deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order, accentId: IlvAppearance.accentId, shownActivities: IlvActivityFilter.shownKinds().map { $0.rawValue }.sorted(), ghostFolderIds: IlvGhostFolders.folderIds(), palette: ilvCurrentPalette(), palettePerAccount: IlvPalette.isPerAccount, palettePreset: IlvPalette.currentPresetId, chatEffect: IlvChatEffect.current, snowLook: IlvChatEffect.snowLook, effectAmount: IlvChatEffect.amount, effectSpeed: IlvChatEffect.speed, effectsEverywhere: IlvChatEffect.everywhere, callVoice: IlvVoicePreset.call, videoBackground: IlvVideoEffects.background, videoFilter: IlvVideoEffects.filter, videoBeauty: IlvVideoEffects.beauty, appFont: IlvAppFont.current, newYear: IlvNewYear.isEnabled)
+        return IlvPrivacyState(values: values, voicePreset: IlvVoicePreset.current, overriddenChats: IlvGhost.overriddenChatCount(), deletedMarks: IlvDeletedMessages.count, editHistoryCount: IlvEditHistory.count, bubbleAlpha: IlvAppearance.bubbleAlpha, deletedAlpha: IlvAppearance.deletedMessageAlpha, hideTabTitles: IlvTabs.hideTitles, emulatedLatitude: coordinate?.0, emulatedLongitude: coordinate?.1, duressSet: IlvDuress.isSet, duressAction: IlvDuress.action, lockedChatIds: IlvChatLock.lockedPeerIds, filterWords: IlvFilter.words, filterUserIds: IlvFilter.userIds.sorted(), tabOrder: IlvTabs.order, accentId: IlvAppearance.accentId, shownActivities: IlvActivityFilter.shownKinds().map { $0.rawValue }.sorted(), ghostFolderIds: IlvGhostFolders.folderIds(), palette: ilvCurrentPalette(), palettePerAccount: IlvPalette.isPerAccount, palettePreset: IlvPalette.currentPresetId, chatEffect: IlvChatEffect.current, snowLook: IlvChatEffect.snowLook, effectAmount: IlvChatEffect.amount, effectSpeed: IlvChatEffect.speed, effectsEverywhere: IlvChatEffect.everywhere, callVoice: IlvVoicePreset.call, videoBackground: IlvVideoEffects.background, videoFilter: IlvVideoEffects.filter, videoBeauty: IlvVideoEffects.beauty, appFont: IlvAppFont.current, newYear: IlvNewYear.isEnabled, barkEnabled: IlvBark.isEnabled, barkAddress: IlvBark.address, barkResult: IlvBark.result)
     }
 
     func value(_ option: IlvPrivacyOption) -> Bool {
@@ -1960,9 +1966,29 @@ private func ilvAllSettingsEntries(state: IlvPrivacyState, showCallsTab: Bool, l
     if state.value(.localNotifications) {
         entries.append(.toggle(3002, .notifications, .localNotificationPreviews, strings.label(.localNotificationPreviews), state.value(.localNotificationPreviews)))
     }
+    entries.append(.flag(3003, .notifications, .bark, strings.t("Уведомления через Bark", "Notifications through Bark"), state.barkEnabled))
+    if state.barkEnabled {
+        if state.barkAddress.isEmpty {
+            entries.append(.action(3004, .notifications, .barkAddress, strings.t("Указать адрес Bark…", "Set the Bark address…")))
+        } else {
+            entries.append(.action(3004, .notifications, .barkAddress, strings.t("Адрес Bark: ", "Bark address: ") + ilvBarkShortAddress(state.barkAddress)))
+            entries.append(.action(3005, .notifications, .barkTest, strings.t("Отправить проверку в Bark", "Send a test to Bark")))
+        }
+        if let result = state.barkResult {
+            switch result {
+            case let .registered(accounts):
+                entries.append(.info(3006, .notifications, accounts > 1 ? strings.t("Подключено для \(accounts) аккаунтов: Telegram шлёт уведомления в Bark.", "Connected for \(accounts) accounts: Telegram sends notifications to Bark.") : strings.t("Подключено: Telegram шлёт уведомления в Bark.", "Connected: Telegram sends notifications to Bark.")))
+            case let .failed(reason):
+                entries.append(.info(3006, .notifications, strings.t("Не подключено: \(reason)", "Not connected: \(reason)")))
+            }
+        }
+    }
     entries.append(.footer(3019, .notifications, strings.t(
         "Push-уведомления от Telegram не приходят в приложение без подписи Apple, поэтому ilvtg показывает уведомления сам: сразу после того, как вы вышли из приложения, и каждый раз, когда iOS даёт ему обновиться в фоне. Это не мгновенно: iOS сама решает, как часто будить приложение (обычно раз в 15 минут — несколько часов, чаще, если вы часто открываете ilvtg). Нужно включить «Обновление контента» для ilvtg в настройках iOS и не смахивать приложение из переключателя. Отключённые в Telegram чаты не уведомляют, скрытые чаты не показываются, а при код-пароле, в заблокированных и секретных чатах видно только «Новое сообщение».",
         "Telegram's push notifications don't reach an app without Apple's signature, so ilvtg shows notifications itself: right after you leave the app, and every time iOS lets it refresh in the background. It isn't instant: iOS decides how often to wake the app (usually every 15 minutes to a few hours, more often if you open ilvtg a lot). Turn on Background App Refresh for ilvtg in the iOS settings and don't swipe the app away in the app switcher. Muted chats don't notify, hidden chats are never shown, and with a passcode, in locked and secret chats only \"New message\" is shown."
+    ) + "\n\n" + strings.t(
+        "Bark — мгновенно, даже когда ilvtg закрыт. Установите бесплатное приложение Bark из App Store, скопируйте из него свой адрес (https://api.day.app/…) и вставьте сюда. Telegram будет присылать уведомления на этот адрес, а Bark покажет «ilvtg: Новые сообщения» — без имён и текста. Содержимое Telegram шифрует ключом, который ilvtg сразу выбрасывает, поэтому прочитать его не может никто: ни Bark, ни Apple, ни ilvtg. Telegram узнаёт адрес Bark, а Bark — только время уведомлений. Можно указать и свой сервер Bark. Отключённые в Telegram чаты не уведомляют.",
+        "Bark: instant, even while ilvtg is closed. Install the free Bark app from the App Store, copy your address from it (https://api.day.app/…) and paste it here. Telegram sends notifications to that address and Bark shows \"ilvtg: New messages\", without names or text. Telegram encrypts the content for a key that ilvtg throws away at once, so nobody can read it: not Bark, not Apple, not ilvtg. Telegram learns the Bark address and Bark only when notifications come. Your own Bark server works too. Muted chats don't notify."
     )))
 
     entries.append(.header(3100, .updates, strings.t("ОБНОВЛЕНИЯ", "UPDATES")))
@@ -2257,6 +2283,58 @@ private func ilvPresentFilterWordPrompt(context: AccountContext, completion: @es
     context.sharedContext.applicationBindings.presentNativeController(alert)
 }
 
+/// The Bark address without most of its key, for the settings row.
+private func ilvBarkShortAddress(_ address: String) -> String {
+    guard let base = IlvBark.baseURL(address) else {
+        return address
+    }
+    let key = base.lastPathComponent
+    let host = base.host ?? ""
+    return host + "/" + String(key.prefix(4)) + (key.count > 4 ? "…" : "")
+}
+
+private func ilvPresentBarkAddressPrompt(context: AccountContext, completion: @escaping () -> Void) {
+    let strings = IlvStrings()
+    let alert = UIAlertController(title: strings.t("Адрес Bark", "Bark address"), message: strings.t("Скопируйте адрес из приложения Bark: https://api.day.app/ваш_ключ. Подойдёт и один ключ, и адрес своего сервера Bark.", "Copy the address from the Bark app: https://api.day.app/your_key. The key alone or your own Bark server's address work too."), preferredStyle: .alert)
+    alert.addTextField(configurationHandler: { textField in
+        textField.text = IlvBark.address
+        textField.placeholder = "https://api.day.app/…"
+        textField.autocorrectionType = .no
+        textField.autocapitalizationType = .none
+        textField.keyboardType = .URL
+        textField.clearButtonMode = .whileEditing
+    })
+    alert.addAction(UIAlertAction(title: strings.cancel, style: .cancel, handler: { _ in
+        completion()
+    }))
+    alert.addAction(UIAlertAction(title: strings.save, style: .default, handler: { [weak alert] _ in
+        let text = alert?.textFields?.first?.text ?? ""
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && IlvBark.baseURL(text) == nil {
+            let error = UIAlertController(title: strings.t("Неверный адрес", "Invalid address"), message: strings.t("Нужен адрес вида https://api.day.app/ваш_ключ или сам ключ.", "It should look like https://api.day.app/your_key, or be the key alone."), preferredStyle: .alert)
+            error.addAction(UIAlertAction(title: "OK", style: .default, handler: nil))
+            context.sharedContext.applicationBindings.presentNativeController(error)
+            completion()
+            return
+        }
+        IlvBark.address = text
+        completion()
+    }))
+    context.sharedContext.applicationBindings.presentNativeController(alert)
+}
+
+/// Registers (or removes) the Bark address with Telegram for every logged-in account.
+private func ilvApplyBark(context: AccountContext, completion: @escaping () -> Void) {
+    let _ = (context.sharedContext.activeAccountContexts
+    |> take(1)
+    |> mapToSignal { contexts -> Signal<String?, NoError> in
+        return IlvBark.apply(accounts: contexts.accounts.map { $0.1.account })
+    }
+    |> deliverOnMainQueue).start(next: { _ in
+        completion()
+    })
+    completion()
+}
+
 private func ilvSettingsController(context: AccountContext, page: IlvPage) -> ViewController {
     let strings = IlvStrings()
     // Ghost settings belong to the account these settings were opened from.
@@ -2307,6 +2385,15 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
         case .newYear:
             IlvNewYear.isEnabled = value
             ilvApplyNewYearIcon(context: context, enabled: value)
+        case .bark:
+            IlvBark.isEnabled = value
+            if value && IlvBark.baseURL(IlvBark.address) == nil {
+                ilvPresentBarkAddressPrompt(context: context, completion: {
+                    ilvApplyBark(context: context, completion: refresh)
+                })
+            } else {
+                ilvApplyBark(context: context, completion: refresh)
+            }
         case .videoBeauty:
             IlvVideoEffects.beauty = value
         case .showCallsTab:
@@ -2404,6 +2491,21 @@ private func ilvSettingsController(context: AccountContext, page: IlvPage) -> Vi
             pushControllerImpl?(ilvTemplatesController(context: context))
         case .openCallRecordings:
             pushControllerImpl?(ilvCallRecordingsController(context: context))
+        case .barkAddress:
+            ilvPresentBarkAddressPrompt(context: context, completion: {
+                ilvApplyBark(context: context, completion: refresh)
+            })
+        case .barkTest:
+            let _ = (IlvBark.sendTest(address: IlvBark.address)
+            |> deliverOnMainQueue).start(next: { failure in
+                if let failure = failure {
+                    let alert = UIAlertController(title: strings.t("Bark не ответил", "Bark did not answer"), message: failure, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default, handler: nil))
+                    context.sharedContext.applicationBindings.presentNativeController(alert)
+                } else {
+                    showToastImpl?(strings.t("Отправлено: уведомление должно прийти через пару секунд", "Sent: the notification should arrive in a few seconds"))
+                }
+            })
         case .openTextSize:
             pushControllerImpl?(themeSettingsController(context: context, focusOnItemTag: .fontSize))
         case .renameTabs:
