@@ -1300,6 +1300,23 @@ def quiet_logs(t: Tree):
     t.edit("logs-no-group-call-log", "submodules/TelegramCallsUI/Sources/PresentationGroupCall.swift",
            "logPath: allocateCallLogPath(account: self.account),",
            "logPath: \"\",")
+    # Statistics for Telegram's servers: when the server asks (network_telemetry_enabled), every
+    # request is timed and its failures written to <account>/network-telemetry/; download speeds
+    # and app events are kept in the database to be sent with help.saveAppLog. ilvtg never sends
+    # them (IlvPrivacy blocks help.saveAppLog), so none of it is recorded now, as Telegram does on
+    # macOS. Events already waiting in the database are dropped at the next launch.
+    t.edit("telemetry-off", CORE + "State/AppLogEventCollection.swift",
+           "    static var allowsLegacyEvents: Bool {\n"
+           "        #if os(macOS)\n"
+           "        return false\n"
+           "        #else\n"
+           "        return true\n"
+           "        #endif\n"
+           "    }\n",
+           "    static var allowsLegacyEvents: Bool {\n"
+           "        // ilvtg: nothing is collected for help.saveAppLog, which ilvtg never sends.\n"
+           "        return false\n"
+           "    }\n")
 
 
 def extras(t: Tree):

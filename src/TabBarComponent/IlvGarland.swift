@@ -4,8 +4,10 @@
 // TelegramCore, so the switch is read from UserDefaults, where IlvStore mirrors "ilvtg.newYear",
 // and followed through the "ilvtg.newYearChanged" notification.
 //
-// A wire in swags with colored bulbs. The bulbs twinkle with Core Animation on the GPU; in Low
-// Power Mode and with Reduce Motion they glow without twinkling.
+// A wire in swags with colored bulbs. The bulbs twinkle with Core Animation on the GPU, at 15
+// frames a second: the tab bar is on screen most of the time, and the twinkle asked a ProMotion
+// screen for all of its 120. In Low Power Mode, with Reduce Motion and while the phone is hot they
+// glow without twinkling.
 
 import Foundation
 import UIKit
@@ -32,7 +34,8 @@ final class IlvGarlandView: UIView {
         let names: [Notification.Name] = [
             Notification.Name("ilvtg.newYearChanged"),
             .NSProcessInfoPowerStateDidChange,
-            UIAccessibility.reduceMotionStatusDidChangeNotification
+            UIAccessibility.reduceMotionStatusDidChangeNotification,
+            ProcessInfo.thermalStateDidChangeNotification
         ]
         for name in names {
             self.observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main, using: { [weak self] _ in
@@ -64,7 +67,8 @@ final class IlvGarlandView: UIView {
 
     private func rebuildIfNeeded() {
         let enabled = UserDefaults.standard.bool(forKey: IlvGarlandView.enabledKey)
-        let animated = !ProcessInfo.processInfo.isLowPowerModeEnabled && !UIAccessibility.isReduceMotionEnabled
+        let isHot = ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical
+        let animated = !ProcessInfo.processInfo.isLowPowerModeEnabled && !UIAccessibility.isReduceMotionEnabled && !isHot
         if let configuration = self.configuration, configuration.width == self.requestedWidth, configuration.isDark == self.requestedIsDark, configuration.enabled == enabled, configuration.animated == animated {
             return
         }
@@ -142,6 +146,9 @@ final class IlvGarlandView: UIView {
                     twinkle.repeatCount = .infinity
                     twinkle.beginTime = now - Double.random(in: 0.0 ... 1.4)
                     twinkle.isRemovedOnCompletion = false
+                    if #available(iOS 15.0, *) {
+                        twinkle.preferredFrameRateRange = CAFrameRateRange(minimum: 10.0, maximum: 15.0, preferred: 15.0)
+                    }
                     bulb.add(twinkle, forKey: "twinkle")
                 }
                 self.layer.addSublayer(bulb)

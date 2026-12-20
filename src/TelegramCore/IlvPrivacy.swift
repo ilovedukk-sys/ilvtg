@@ -712,6 +712,11 @@ func ilvShouldBlockRequest(_ name: String) -> Bool {
 
 /// Ids of messages the server deleted while "keep deleted messages" was on. They stay in the
 /// local database; the chat shows "deleted" next to their time.
+///
+/// The marks have their own file, deleted.bin in IlvStore's directory: 16 bytes a mark, written at
+/// most once a second on the file's own queue. They used to be a list of strings in store.plist,
+/// so every deleted message built all 20 000 strings inside Telegram's database transaction and
+/// wrote the whole settings file again; and every settings change wrote the marks too.
 public enum IlvDeletedMessages {
     private final class Store: @unchecked Sendable {
         let lock = NSLock()
@@ -725,12 +730,15 @@ public enum IlvDeletedMessages {
     }
 
     private static let store = Store()
-    private static let defaultsKey = "ilvtg.deleted.v1"
+    /// Where versions up to 1.3 kept the marks, as "peer:namespace:id" strings. Moved to the file
+    /// on first use.
+    private static let legacyKey = "ilvtg.deleted.v1"
     private static let limit = 20000
-
-    private static func key(_ id: MessageId) -> String {
-        return "\(id.peerId.toInt64()):\(id.namespace):\(id.id)"
-    }
+    private static let file = IlvFileWriter(fileName: "deleted.bin")
+    /// "ILD1", then for every mark, oldest first: the peer id (8 bytes), the namespace and the
+    /// message id (4 bytes each), little-endian.
+    private static let magic: [UInt8] = [0x49, 0x4C, 0x44, 0x31]
+    private static let recordSize = 16
 
     private static func parse(_ value: String) -> MessageId? {
         let parts = value.split(separator: ":")
@@ -740,12 +748,89 @@ public enum IlvDeletedMessages {
         return MessageId(peerId: PeerId(peer), namespace: namespace, id: id)
     }
 
+    private static func appendBytes(_ value: UInt64, count: Int, to bytes: inout [UInt8]) {
+        var rest = value
+        for _ in 0 ..< count {
+            bytes.append(UInt8(truncatingIfNeeded: rest))
+            rest = rest >> 8
+        }
+    }
+
+    private static func readBytes(_ bytes: [UInt8], at offset: Int, count: Int) -> UInt64 {
+        var value: UInt64 = 0
+        var index = offset + count - 1
+        while index >= offset {
+            value = (value << 8) | UInt64(bytes[index])
+            index -= 1
+        }
+        return value
+    }
+
+    private static func encode(_ ids: [MessageId]) -> Data {
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(magic.count + ids.count * recordSize)
+        bytes.append(contentsOf: magic)
+        for id in ids {
+            appendBytes(UInt64(bitPattern: id.peerId.toInt64()), count: 8, to: &bytes)
+            appendBytes(UInt64(UInt32(bitPattern: id.namespace)), count: 4, to: &bytes)
+            appendBytes(UInt64(UInt32(bitPattern: id.id)), count: 4, to: &bytes)
+        }
+        return Data(bytes)
+    }
+
+    /// Empty for a file that is not ours.
+    private static func decode(_ data: Data) -> [MessageId] {
+        let bytes = [UInt8](data)
+        guard bytes.count >= magic.count, Array(bytes[0 ..< magic.count]) == magic else {
+            return []
+        }
+        let count = (bytes.count - magic.count) / recordSize
+        var result: [MessageId] = []
+        result.reserveCapacity(count)
+        var offset = magic.count
+        for _ in 0 ..< count {
+            let peer = Int64(bitPattern: readBytes(bytes, at: offset, count: 8))
+            let namespace = Int32(bitPattern: UInt32(truncatingIfNeeded: readBytes(bytes, at: offset + 8, count: 4)))
+            let id = Int32(bitPattern: UInt32(truncatingIfNeeded: readBytes(bytes, at: offset + 12, count: 4)))
+            result.append(MessageId(peerId: PeerId(peer), namespace: namespace, id: id))
+            offset += recordSize
+        }
+        return result
+    }
+
+    /// Encoded when the write happens, from the latest marks: a burst of deletions is written once.
+    private static func save() {
+        file.schedule {
+            store.lock.lock()
+            let ids = store.ids
+            store.lock.unlock()
+            return encode(ids)
+        }
+    }
+
+    /// Stays unloaded while iOS keeps the files encrypted (before the first unlock after a
+    /// restart); IlvStore tries that at most once a second.
     private static func loadIfNeeded() {
         if store.loaded || !IlvStore.shared.isReady {
             return
         }
+        guard let data = IlvStore.readFile(file.url) else {
+            return
+        }
         store.loaded = true
-        store.ids = (IlvStore.shared.stringArray(forKey: defaultsKey) ?? []).compactMap(parse)
+        if data.isEmpty, let legacy = IlvStore.shared.stringArray(forKey: legacyKey) {
+            // Once, from store.plist: the strings go only after the file is written, so an app
+            // closed meanwhile keeps them.
+            store.ids = legacy.compactMap(parse)
+            if let url = file.url, (try? encode(store.ids).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil {
+                IlvStore.shared.removeObject(forKey: legacyKey)
+            }
+        } else {
+            store.ids = decode(data)
+            if IlvStore.shared.object(forKey: legacyKey) != nil {
+                IlvStore.shared.removeObject(forKey: legacyKey)
+            }
+        }
         store.set = Set(store.ids)
         if !store.pending.isEmpty {
             let pending = store.pending
@@ -755,10 +840,15 @@ public enum IlvDeletedMessages {
     }
 
     private static func insertLocked(_ ids: [MessageId]) {
+        var changed = false
         for id in ids {
             if store.set.insert(id).inserted {
                 store.ids.append(id)
+                changed = true
             }
+        }
+        if !changed {
+            return
         }
         if store.ids.count > limit {
             let removed = store.ids.prefix(store.ids.count - limit)
@@ -767,7 +857,7 @@ public enum IlvDeletedMessages {
             }
             store.ids.removeFirst(removed.count)
         }
-        IlvStore.shared.set(store.ids.map(key), forKey: defaultsKey)
+        save()
     }
 
     /// The chat of the sample messages in the ilvtg settings preview: always shown as deleted.
@@ -816,12 +906,13 @@ public enum IlvDeletedMessages {
     /// Forgets the "deleted" marks. The messages themselves stay until the chat is cleared.
     public static func clearMarks() {
         store.lock.lock()
-        defer { store.lock.unlock() }
         store.loaded = true
         store.ids = []
         store.set = []
         store.pending = []
-        IlvStore.shared.removeObject(forKey: defaultsKey)
+        store.lock.unlock()
+        file.remove()
+        IlvStore.shared.removeObject(forKey: legacyKey)
     }
 }
 
